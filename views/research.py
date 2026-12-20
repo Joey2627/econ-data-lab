@@ -2,6 +2,7 @@ import time
 
 import streamlit as st
 
+from econlab import advisor, ai
 from econlab import research as rs
 from econlab import ui
 
@@ -17,6 +18,72 @@ if ds is None:
 
 rq = st.session_state.get("rq") or {}
 vars_ = ds.variables()
+prof = ui.get_profile(ds)
+
+
+def use(s: dict):
+    """Save a suggested question as the research question."""
+    st.session_state["rq"] = {"type": s["type"], "y": s["y"], "x": s.get("x"),
+                              "expected": s.get("expected", "any"), "question": s["question"],
+                              "auto_q": False, "context": rq.get("context", ""),
+                              "saved_at": time.time()}
+    if st.session_state.get("runs"):
+        st.toast("Saved. You have already run models, so the credibility check will note that "
+                 "the hypothesis came after some results.", icon="⚠️")
+    st.rerun()
+
+
+with st.container(border=True):
+    st.markdown("#### Research-question assistant")
+    t_rule, t_ai = st.tabs(["Suggested from your data", "Ask Claude"])
+    with t_rule:
+        sugg = advisor.suggest_questions(prof)
+        if not sugg:
+            st.caption("The assistant needs at least two numeric variables.")
+        else:
+            st.caption(f"Questions your data can answer ({prof.summary()}). Pick one to start "
+                       "from, then refine it below.")
+        for i, s in enumerate(sugg):
+            c1, c2 = st.columns([5, 1], vertical_alignment="center")
+            c1.markdown(f"**{s['question']}**  \n:gray[{rs.QUESTION_TYPES[s['type']]} · {s['why']}]")
+            if c2.button("Use this", key=f"rq_sugg_{i}", icon=":material/check:"):
+                use(s)
+    with t_ai:
+        key = ui.ai_key()
+        if not key:
+            st.info("Describe your idea in your own words and Claude turns it into precise, "
+                    "answerable questions using your variables. To switch this on, add an "
+                    "Anthropic API key to the app's secrets (ANTHROPIC_API_KEY).",
+                    icon=":material/key:")
+        else:
+            idea = st.text_area("Your idea, in your own words", key="rq_idea", height=90,
+                                placeholder="e.g. I think remittances help households invest, "
+                                            "especially when the exchange rate falls")
+            st.caption("Sent to Claude: your idea, and your variables' names, labels and types; "
+                       "not the data.")
+            if st.button("Suggest questions", icon=":material/auto_awesome:"):
+                with st.spinner("Claude is reading your variables..."):
+                    try:
+                        st.session_state["rq_ai"] = ai.suggest_questions(key, idea, prof,
+                                                                         ds.labels, ds.meta)
+                    except ai.AIError as err:
+                        st.error(str(err))
+            out = st.session_state.get("rq_ai")
+            if out:
+                if out.get("comment"):
+                    st.markdown(out["comment"])
+                for i, s in enumerate(out.get("suggestions", [])):
+                    with st.container(border=True):
+                        st.markdown(f"**{s['question']}**")
+                        st.markdown(f"- **Type:** {rs.QUESTION_TYPES.get(s['type'], s['type'])}\n"
+                                    f"- **Outcome:** {ds.label(s['y'])}"
+                                    + (f" · **Key variable:** {ds.label(s['x'])}" if s.get("x") else "")
+                                    + f"\n- **Expected:** {rs.EXPECTED.get(s['expected'], s['expected'])}"
+                                    f"\n- **Mechanism:** {s['mechanism']}"
+                                    f"\n- **Threats to a causal reading:** {s['threats']}"
+                                    f"\n- **Method:** {s['method']}")
+                        if st.button("Use this", key=f"rq_ai_use_{i}", icon=":material/check:"):
+                            use(s)
 
 with st.container(border=True):
     st.markdown("#### 1. What kind of question is it?")
@@ -87,10 +154,22 @@ if saved:
         st.caption(f"Saved {time.strftime('%H:%M', time.localtime(saved['saved_at']))}. "
                    "Results are judged at the 5% level.")
     with c2:
-        st.markdown("**Methods that fit this question**")
-        for page, title, why in rs.METHODS[saved["type"]]:
-            st.page_link(page, label=title, icon=":material/arrow_forward:")
-            st.caption(why)
+        st.markdown("**Can your data answer it?**")
+        icons = {"pass": "✅", "warn": "⚠️", "fail": "❌"}
+        for status, text in advisor.feasibility(prof, saved, ds.df):
+            st.markdown(f"{icons[status]} {text}")
+    st.markdown("**Methods that fit this question and your data**")
+    recs = [r for r in advisor.recommend(prof, saved) if r.score >= 35][:3]
+    cols = st.columns(len(recs) or 1)
+    for col, r in zip(cols, recs):
+        with col.container(border=True):
+            st.markdown(f'<span class="el-fit {ui.FIT_COLOR[r.fit]}">{r.fit}</span> '
+                        f"<b>{r.title}</b>", unsafe_allow_html=True)
+            if r.why:
+                st.caption(r.why[0])
+            st.page_link(r.page, label="Open", icon=":material/arrow_forward:")
+    st.page_link(ui.ADVISOR_PAGE, label="Why these? See the full model advisor",
+                 icon=":material/explore:")
     st.info("The variables you chose are filled in automatically on the estimation pages. Each "
             "result then shows whether it supports the hypothesis, and a credibility score.",
             icon=":material/lightbulb:")

@@ -1,3 +1,4 @@
+import pandas as pd
 import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
@@ -14,6 +15,7 @@ ui.header("ARDL and bounds test", "Autoregressive distributed lag models for tim
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("ardl", ds)
 
 if not ds.time:
     st.info("ARDL needs a time column. Set one when you upload the file.")
@@ -82,7 +84,8 @@ if go_btn:
         ui.record_model("ardl", f"ARDL: {ds.label(y)}" + (f" ({unit})" if unit else ""),
                         cg.ardl_code(ds, unit, y, xs, maxlag, maxorder, ic, trend, case, fixed),
                         spec={"y": y, "xs": xs, "order": {k: int(v) for k, v in out.order.items()},
-                              "trend": trend, "case": case, "time": ds.time},
+                              "trend": trend, "case": case, "time": ds.time,
+                              "ic": ic, "maxlag": int(maxlag)},
                         data=d[[ds.time, y, *xs]], out=out)
     except Exception as err:
         st.error(str(err))
@@ -165,6 +168,10 @@ if saved:
 
     st.markdown("#### 5. Diagnostics")
     st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    ui.explain_tests(pd.concat([pd.DataFrame([{"Test": "Bounds test", "Statistic": float("nan"),
+                                               "p-value": float("nan")}]), out.diagnostics,
+                                pd.DataFrame([{"Test": "CUSUM", "Statistic": float("nan"),
+                                               "p-value": float("nan")}])]), "ardl")
     try:
         cs = models.cusum(out.ardl)
         x = [times[int(r)] if int(r) < len(times) else r for r in cs["row"]]

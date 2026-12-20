@@ -170,6 +170,15 @@ div[data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapp
 .el-grade.Moderate {{ background: #FEF3C7; color: #92400E; }}
 .el-grade.Weak {{ background: #FEE2E2; color: #991B1B; }}
 
+/* Advisor */
+.el-fit {{
+  display: inline-block; padding: .12rem .6rem; border-radius: 999px; font-weight: 700;
+  font-size: .8rem; margin-right: .35rem;
+}}
+.el-fit.good {{ background: #D1FAE5; color: #065F46; }}
+.el-fit.mid {{ background: #FEF3C7; color: #92400E; }}
+.el-fit.bad {{ background: #FEE2E2; color: #991B1B; }}
+
 /* Footer */
 .el-footer {{
   margin-top: 56px; padding: 28px 30px; border-radius: 18px; background: {NAVY}; color: #94A3B8;
@@ -217,6 +226,8 @@ def interpretation(points: list[str], key: str = "main", title: str = "What the 
 
 RQ_PAGE = "views/research.py"
 CRED_PAGE = "views/credibility.py"
+ADVISOR_PAGE = "views/advisor.py"
+METHODS_PAGE = "views/methodology.py"
 
 
 def get_rq() -> dict | None:
@@ -313,8 +324,107 @@ def credibility(kind: str, title: str, checks: list, robustness=None):
             if rob:
                 st.markdown("**Robustness checks**")
                 st.dataframe(fmt_table(rob[1]), hide_index=True, width="stretch")
+        robustness_suggestions(kind, allc)
         st.page_link(CRED_PAGE, label="See the full credibility report for all your models",
                      icon=":material/fact_check:")
+
+
+# --- the advisor ---------------------------------------------------------------------------
+
+@st.cache_data(show_spinner="Profiling the data...", max_entries=8)
+def _profile(df: pd.DataFrame, time, entity, labels: tuple):
+    from econlab import advisor
+    return advisor.profile(df, time, entity, dict(labels))
+
+
+def get_profile(ds: Dataset | None = None):
+    """The advisor's profile of the current data (cached while the data stay the same)."""
+    ds = ds or get_dataset()
+    if ds is None:
+        return None
+    return _profile(ds.df, ds.time, ds.entity, tuple(sorted(ds.labels.items())))
+
+
+FIT_COLOR = {"Best fit": "good", "Good choice": "good", "Possible": "mid", "Do first": "mid", "Weak fit": "bad",
+             "Not suitable": "bad"}
+
+
+def advisor_note(kind: str, ds: Dataset):
+    """A one-line verdict on whether this page's model suits the data and the question."""
+    from econlab import advisor
+    try:
+        prof = get_profile(ds)
+        rec = advisor.fit_for(kind, prof, get_rq())
+    except Exception:
+        return
+    if rec is None:
+        return
+    best = advisor.recommend(prof, get_rq())[0]
+    color = FIT_COLOR.get(rec.fit, "mid")
+    with st.expander(f"🧭 Advisor: **{rec.fit}** for your data"
+                     + (" and research question" if get_rq() else "") + f" ({rec.score}/100)"
+                     + ("" if best.kind == kind or best.score <= rec.score
+                        else f" · best fit: {best.title}"), expanded=False):
+        st.markdown(f'<span class="el-fit {color}">{rec.fit}</span> '
+                    f"{_bold_html(rec.what[0].upper() + rec.what[1:])}.",
+                    unsafe_allow_html=True)
+        if rec.why:
+            st.markdown("**Why it fits**\n" + "\n".join(f"- {w}" for w in rec.why))
+        if rec.cautions:
+            st.markdown("**Watch out**\n" + "\n".join(f"- {w}" for w in rec.cautions))
+        if rec.settings:
+            st.markdown("**Suggested settings**\n" + "\n".join(f"- {w}" for w in rec.settings))
+        st.page_link(ADVISOR_PAGE, label="Compare all methods for your data",
+                     icon=":material/explore:")
+
+
+def explain_tests(table: pd.DataFrame, key: str = "tests",
+                  title: str = "What these tests mean", general: bool = False):
+    """Each test in `table`: what it checks, its null hypothesis, and what your result says.
+
+    general: explain each kind of test once, without reading individual results."""
+    from econlab import explain
+    if general and table is not None and "Test" in table.columns:
+        table = table.drop_duplicates("Test")[["Test"]].assign(**{"p-value": np.nan,
+                                                                   "Statistic": np.nan})
+    e = explain.explain(table)
+    if e.empty:
+        return
+    with st.expander(f"💡 {title}"):
+        for _, r in e.iterrows():
+            st.markdown(f"**{r['Test']}** · {r['What it checks']}  \n"
+                        f"*H0: {r['Null hypothesis (H0)']}*  \n{r['Your result']}")
+
+
+def robustness_suggestions(kind: str, checks: list | None = None):
+    """Robustness checks worth running for this model, given the data and the checks."""
+    from econlab import advisor
+    try:
+        prof = get_profile()
+        spec = (st.session_state.get("recipe_models", {}).get(kind) or {}).get("spec")
+        plan = advisor.robustness_plan(kind, prof, get_rq(), checks, spec)
+    except Exception:
+        return
+    if not plan:
+        return
+    with st.expander(f"🧪 Suggested robustness checks ({len(plan)})"):
+        t = pd.DataFrame(plan)
+        t["Automatic"] = t["Automatic"].map({True: "✓ automatic", False: "by hand"})
+        t = t[["Automatic", "Check", "Why", "How"]]
+        st.dataframe(t, hide_index=True, width="stretch",
+                     column_config={"Why": st.column_config.TextColumn(width="large"),
+                                    "How": st.column_config.TextColumn(width="large")})
+        st.caption("✓ automatic: the Run robustness checks button above does it for you. The "
+                   "others are worth doing by hand and reporting in a robustness section.")
+
+
+def ai_key() -> str | None:
+    """The Anthropic API key, if the app has one (Streamlit secrets or environment)."""
+    from econlab import ai
+    try:
+        return ai.api_key(st.secrets)
+    except Exception:
+        return ai.api_key(None)
 
 
 # --- reproducibility and publication ----------------------------------------------------
@@ -377,8 +487,35 @@ def get_dataset() -> Dataset | None:
     return st.session_state.get("dataset")
 
 
+def describe_step(step: str | None) -> str:
+    """A step's code in words, when the caller gave no note."""
+    import re
+    s = step or ""
+    m = re.search(r"cleaning\.(\w+)\(", s)
+    words = {
+        "fill_missing": "Filled in missing values", "treat_outliers": "Treated outliers",
+        "filter_rows": "Restricted the sample", "drop_columns": "Removed variables",
+        "rename_column": "Renamed a variable", "to_numeric": "Converted columns to numbers",
+        "balance_panel": "Kept a balanced panel", "drop_duplicates": "Removed duplicate rows",
+        "dummies_from_column": "Created dummy variables", "period_dummy": "Created a period dummy",
+        "condition_dummy": "Created a dummy variable", "interaction": "Created an interaction term",
+        "complete_cases": "Kept complete cases",
+    }
+    if m:
+        return words.get(m.group(1), m.group(1).replace("_", " ").capitalize()) + "."
+    if "merge_data(" in s:
+        return "Added variables from another source, matched by unit and period."
+    if "transform(" in s:
+        return "Created transformed variables."
+    if "labels.update" in s or "dictionary" in s:
+        return "Edited the data dictionary."
+    if "wide_to_long" in s or "long_to_wide" in s:
+        return "Reshaped the data."
+    return "Changed the data (step not described)."
+
+
 def set_dataset(ds: Dataset, step: str | None = None, origin: dict | None = None,
-                keep: bool = False):
+                keep: bool = False, note: str | None = None):
     """Make `ds` the current data and keep track of how it was made.
 
     origin: a fresh load (raw data, source, code to download it again); resets the steps.
@@ -395,12 +532,14 @@ def set_dataset(ds: Dataset, step: str | None = None, origin: dict | None = None
     if origin is not None:
         ds.origin = {**origin, "raw": ds.df.copy(), "id": uuid.uuid4().hex}
         ds.steps = []
+        ds.notes = []
     elif not keep:
         if ds is prev:
             ds = dataclasses.replace(ds)
         ds.origin = prev.origin if prev is not None else None
         ds.steps = [*(prev.steps if prev is not None else []),
                     step or "# (a step EconLab could not record as code)"]
+        ds.notes = [*(prev.notes if prev is not None else []), note or describe_step(step)]
     st.session_state["dataset"] = ds
 
 

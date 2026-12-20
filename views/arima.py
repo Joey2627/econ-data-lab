@@ -14,6 +14,7 @@ ui.header("ARIMA forecasting", "Model one series on its own past and forecast it
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("arima", ds)
 
 if not ds.time:
     st.info("ARIMA needs a time column. Set one when you upload the file.")
@@ -95,6 +96,7 @@ if saved:
 
     st.markdown("**Diagnostics**")
     st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    ui.explain_tests(out.diagnostics, "arima")
 
     a = out.acf.iloc[1:]
     fig = make_subplots(rows=1, cols=2, subplot_titles=["ACF", "PACF"])

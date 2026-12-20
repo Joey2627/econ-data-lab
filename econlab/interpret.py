@@ -122,6 +122,42 @@ def coefficient_points(table: pd.DataFrame, y: str, labels: dict | None,
     return pts
 
 
+def magnitude(table: pd.DataFrame, data: pd.DataFrame | None, y: str, labels: dict | None,
+              entity: str | None = None, skip=("const", "trend")) -> list[str]:
+    """Economic size of the significant effects, in standard deviations of y.
+
+    entity: measure the spread within units (what fixed effects use)."""
+    if data is None or y not in getattr(data, "columns", []):
+        return []
+    parts = []
+    for v, r in table.iterrows():
+        if v in skip or v not in data.columns or not np.isfinite(r["p-value"]) or r["p-value"] >= 0.10:
+            continue
+        d = data[[c for c in dict.fromkeys((entity, v, y)) if c and c in data.columns]] \
+            .replace([np.inf, -np.inf], np.nan).dropna()
+        if len(d) < 3:
+            continue
+        binary = set(np.unique(d[v])) <= {0, 1}
+        if entity and entity in d.columns:
+            sx = (d[v] - d.groupby(entity)[v].transform("mean")).std()
+            sy = (d[y] - d.groupby(entity)[y].transform("mean")).std()
+        else:
+            sx, sy = d[v].std(), d[y].std()
+        if not (sy > 0 and (binary or sx > 0)):
+            continue
+        z = r["Coefficient"] * (1 if binary else sx) / sy
+        size = ("large" if abs(z) >= 0.5 else "moderate" if abs(z) >= 0.3 else
+                "small" if abs(z) >= 0.1 else "very small")
+        what = "switching it from 0 to 1" if binary else "1 SD"
+        parts.append(f"{_name(v, labels)} ({what}): **{num(z)} SD**, {size}")
+    if not parts:
+        return []
+    return [f"**Economic size.** In standard deviations of {_name(y, labels)}"
+            + (" within units" if entity else "") + ", the effect of each significant variable is: "
+            + "; ".join(parts) + ". Rough guide: below 0.1 SD is very small, 0.3 moderate, 0.5 "
+            "large. Statistical significance is not economic importance."]
+
+
 def _join(items: list[str]) -> str:
     items = list(items)
     if len(items) <= 1:
@@ -147,6 +183,7 @@ def ols(out, y: str, labels: dict | None = None, cov: str = "HC1") -> list[str]:
               f"(F test, {pval(fp)})." if fp < 0.05 else
               f"Together, the explanatory variables are **not** significant (F test, {pval(fp)}).")]
     pts += coefficient_points(out.table, y, labels)
+    pts += magnitude(out.table, getattr(out, "data", None), y, labels)
     pts += ols_diagnostics(out, cov)
     pts.append("These are **associations**, holding the other variables fixed. They are causal "
                "effects only if nothing left out of the model drives both x and y; IV/2SLS, panel "

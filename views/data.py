@@ -152,7 +152,8 @@ def deliver(df, time, entity, labels, meta, source, fetch_code, mode, origin_sou
         st.error(f"Could not add the data: {err}")
         return
     ui.set_dataset(new_ds, step=cg.merge_step(fetch_new or "# (download step not recorded)",
-                                              time, entity, mode, source))
+                                              time, entity, mode, source),
+                   note=f"Added data from {source}: {msg}")
     st.success(msg)
 
 
@@ -488,7 +489,8 @@ with new:
             df[name], labels[name] = values, label
             added.append(label)
         ui.set_dataset(Dataset(df, ds.time, ds.entity, labels, ds.source, meta=ds.meta),
-                       step="\n".join(cg.transform_step(col, kind, int(k)) for col in src))
+                       step="\n".join(cg.transform_step(col, kind, int(k)) for col in src),
+                       note="Created " + "; ".join(added) + ".")
         st.success("Added: " + "; ".join(added))
         st.rerun()
 
@@ -496,7 +498,8 @@ with new:
     if st.button("Remove", disabled=not drop):
         ui.set_dataset(Dataset(ds.df.drop(columns=drop), ds.time, ds.entity,
                                {k: v for k, v in ds.labels.items() if k not in drop}, ds.source),
-                       step=cg.drop_step(drop))
+                       step=cg.drop_step(drop),
+                       note="Removed " + ", ".join(ds.labels.get(c, c) for c in drop) + ".")
         st.rerun()
 
 with dl:

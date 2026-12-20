@@ -22,7 +22,7 @@ def apply(fn, *args, **kw):
         st.error(str(err))
         return
     hist.append((ds, msg))
-    ui.set_dataset(new, step=cg.step(fn, args, kw))
+    ui.set_dataset(new, step=cg.step(fn, args, kw), note=msg)
     st.session_state["clean_msg"] = msg
     st.rerun()
 

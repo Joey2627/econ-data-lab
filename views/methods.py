@@ -19,6 +19,11 @@ st.markdown(r"""
 | Several series that drive each other | **VAR, Granger causality, Johansen** |
 | Forecast one series from its own past | **ARIMA** |
 
+Not sure? The **Model advisor** (under Research) reads your data's structure and variables
+and ranks these methods for your data and question, with the reasons. Every model page also
+shows its verdict at the top, explains each diagnostic test next to its result, and suggests
+robustness checks in the credibility card.
+
 Before modelling, **describe the data** (Explore: summary statistics, distributions,
 correlations) and **check it** (Clean data: missing values and outliers). Then run the
 **unit-root tests**: they tell you whether ARDL is appropriate and whether a regression in

@@ -11,6 +11,7 @@ ui.header("OLS regression", "Ordinary least squares with robust inference and di
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("ols", ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "ols_y")
@@ -88,6 +89,7 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
 
     st.markdown("**Diagnostics**")
     st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    ui.explain_tests(out.diagnostics, "ols")
     if not out.vif.empty:
         vif = out.vif.assign(Variable=lambda t: t["Variable"].map(lambda c: ds.labels.get(c, c)))
         st.markdown("**Multicollinearity (VIF; above 10 is a warning sign)**")

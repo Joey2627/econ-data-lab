@@ -1,3 +1,4 @@
+import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
@@ -17,6 +18,7 @@ ui.header("VAR and Granger causality", "Several time series that drive each othe
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("var", ds)
 
 if not ds.time:
     st.info("A VAR needs a time column. Set one when you upload the file.")
@@ -63,7 +65,8 @@ try:
         ui.record_model("var", "VAR" + (f" ({unit})" if unit else ""),
                         cg.var_code(ds, unit, cols, maxlags, ic, fixed, trend, steps),
                         spec={"cols": cols, "lag": int(st.session_state["var_out"][1].lag),
-                              "trend": trend, "steps": int(steps), "time": ds.time},
+                              "trend": trend, "steps": int(steps), "time": ds.time,
+                              "ic": ic if not fixed else None},
                         data=d[[ds.time, *cols]], out=st.session_state["var_out"][1])
     if run_j:
         d, note = series()
@@ -183,6 +186,9 @@ if saved and saved[0] == "var":
     c1.dataframe(sel, width="stretch")
     c1.caption("\\* = lag order each criterion prefers.")
     c2.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    ui.explain_tests(pd.concat([pd.DataFrame([{"Test": "Granger causality",
+                                               "Statistic": float("nan"), "p-value": float("nan")}]),
+                                out.diagnostics]), "var")
     if len(out.roots):
         with st.expander("Stability: roots of the companion matrix"):
             st.dataframe(ui.fmt_table(out.roots, 4), hide_index=True, width="stretch")

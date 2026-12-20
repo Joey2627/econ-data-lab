@@ -29,6 +29,8 @@ class Dataset:
     # Data dictionary: {column: {"description", "unit", "source", "notes"}}. Columns
     # without an entry fall back to their label. Carried over when the data change.
     meta: dict = field(default_factory=dict, repr=False, compare=False)
+    # The same steps in words, for the methodology draft.
+    notes: list = field(default_factory=list, repr=False, compare=False)
 
     @property
     def is_panel(self) -> bool:

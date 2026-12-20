@@ -16,6 +16,7 @@ pages = {
     "": [st.Page("views/home.py", title="Home", icon=":material/home:", default=True)],
     "Research": [
         st.Page("views/research.py", title="Research question", icon=":material/help:"),
+        st.Page("views/advisor.py", title="Model advisor", icon=":material/explore:"),
         st.Page("views/credibility.py", title="Credibility report", icon=":material/fact_check:"),
     ],
     "Data": [
@@ -39,6 +40,7 @@ pages = {
     ],
     "Publish": [
         st.Page("views/publish.py", title="Tables, figures, replication", icon=":material/article:"),
+        st.Page("views/methodology.py", title="Methodology draft", icon=":material/edit_note:"),
     ],
     "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:")],
 }

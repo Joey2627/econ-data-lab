@@ -65,6 +65,7 @@ if out and out[0] == "single" and mode == "Single series":
                "so the tests can disagree. ARDL needs every variable to be I(0) or I(1), none I(2).")
     st.subheader("All results")
     st.dataframe(ui.fmt_table(table, 3), hide_index=True, width="stretch")
+    ui.explain_tests(table, "unit_root", general=True)
     ui.downloads("unit_root", {"Summary": summary.set_index("Variable"),
                                "Results": table.set_index("Variable")})
 

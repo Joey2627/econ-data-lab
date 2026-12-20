@@ -14,6 +14,7 @@ ui.header("Difference-in-differences", "The effect of a policy or shock: compare
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("did", ds)
 
 if not (ds.is_panel and ds.time and pd.api.types.is_numeric_dtype(ds.df[ds.time])):
     st.info("Difference-in-differences needs panel data: several units (such as countries) with a "
@@ -57,7 +58,9 @@ if go_btn:
         ui.record_model("did", f"Difference-in-differences: {ds.label(y)}",
                         cg.did_code(ds, y, controls, treated, start, tcol, method, window),
                         spec={"y": y, "controls": controls, "method": method, "window": window,
-                              "entity": ds.entity, "time": ds.time},
+                              "entity": ds.entity, "time": ds.time,
+                              "treated": list(treated) if treated is not None else None,
+                              "start": start, "tcol": tcol},
                         data=st.session_state["did_out"][0].data,
                         out=st.session_state["did_out"][0])
     except Exception as err:
@@ -115,6 +118,8 @@ if saved:
                        f"different from zero (p = {p:.3f}): "
                        + ("consistent with parallel trends." if p >= 0.05 else
                           "<b>warning</b>, the groups were already diverging before treatment."))
+            ui.explain_tests(pd.DataFrame([{"Test": "Joint pre-trend test", "Statistic": float("nan"),
+                                            "p-value": p}]), "did")
 
     if out.means is not None:
         st.markdown("**2×2 table of means**")

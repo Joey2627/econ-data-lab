@@ -34,6 +34,25 @@ A website for economic data and econometrics. Visitors can:
   - Quantile regression, difference-in-differences and ARIMA
 - **Report it:** every regression page shows a standardized journal-style table (LaTeX, Word,
   HTML, CSV) next to the detailed coefficients.
+- **Get advice at every step** (rule-based, no AI service needed):
+  - a **research-question assistant** that suggests questions your variables can answer and
+    checks whether the data can answer yours (rows, units, within-unit variation, length,
+    stationarity, a treatment design)
+  - a **model advisor** that detects the data structure (cross-section, time series, panel;
+    balance, frequency, long or short panel), screens every variable (type, skew, within-unit
+    variation, order of integration, 0→1 treatment patterns), then ranks every method for your
+    data and question and explains why each fits or does not, with suggested settings
+  - on every model page: the advisor's verdict, a plain-language **explanation of each
+    diagnostic test** (what it checks, H0, what your result means, what to do), the
+    **economic size** of significant effects, and **robustness checks suggested** for your
+    data and results
+  - a **methodology draft** written from what you actually did (question, sources,
+    preparation steps, models and settings, test results, robustness), with a decision log,
+    APA references, and Markdown or Word export
+- **Optional Claude help:** with an Anthropic API key in the app's secrets
+  (`ANTHROPIC_API_KEY`), Claude turns an idea into research questions that use your variables,
+  and rewrites the methodology draft as polished prose, using only the facts in the analysis
+  record. Only variable names, labels, settings and test results are sent, never the data.
 
 Built with [Streamlit](https://streamlit.io), [statsmodels](https://www.statsmodels.org) and
 [linearmodels](https://bashtage.github.io/linearmodels/).
@@ -103,6 +122,11 @@ econlab/
   models.py         OLS, unit roots, ARDL, panel models and their tests
   advanced.py       IV/LIML/GMM, quantile, DiD, VAR, Johansen, ARIMA
   publish.py        journal-style regression tables and exports
+  advisor.py        data-structure profile, model recommendations, robustness plans,
+                    research-question suggestions and feasibility checks
+  explain.py        what each diagnostic test checks and how to read the result
+  methodology.py    methodology draft, decision log and references from the analysis record
+  ai.py             optional Claude help (research questions, polished methodology)
   ui.py             shared page helpers and styling
 scripts/            refresh_data.py (stored data) and make_assets.py (video, images, logo)
 static/             the video, images and logo, served at app/static/
@@ -136,6 +160,20 @@ FRED_API_KEY = "your key"
 ```
 
 Visitors can also paste their own key on the Get data page; it stays in their session.
+
+**Anthropic API key (optional).** The research-question assistant's *Ask Claude* tab and the
+*Polish with Claude* tab of the methodology draft use Claude (`claude-opus-5-5`). Everything
+else is rule-based and works without a key. Get a key at
+[platform.claude.com](https://platform.claude.com) and add it under **App settings → Secrets**
+(or as the `ANTHROPIC_API_KEY` environment variable when running locally):
+
+```toml
+ANTHROPIC_API_KEY = "sk-ant-..."
+```
+
+Requests use the account that owns the key and are billed to it. Only variable names and
+labels, the data structure, model settings, test results and the draft are sent, never the
+data values.
 
 ## Publication outputs and replication
 

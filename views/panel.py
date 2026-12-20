@@ -11,6 +11,7 @@ ui.header("Panel data", "Many units observed over time: fixed effects, random ef
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("panel", ds)
 
 if not (ds.is_panel and ds.time):
     st.info("Panel models need a unit column (such as country) and a time column with more than "
@@ -89,7 +90,9 @@ if saved and saved[0] == "fit":
     ui.stat_tiles(out.stats, ["Observations", "R-squared (within)", "R-squared (overall)",
                               "Prob (F statistic)"])
     py, pxs, pdata = st.session_state.get("pn_spec", (y, xs, None))
-    ui.interpretation(interp.panel(out, m, py, ds.labels, ds.entity or "unit"))
+    ui.interpretation(interp.panel(out, m, py, ds.labels, ds.entity or "unit")
+                      + interp.magnitude(out.table, ds.df, py, ds.labels,
+                                         ds.entity if m in ("fe", "twfe", "fd") else None))
     ui.rq_answer("panel", out, py, ds)
     ui.results("panel", out, [{"depvar": py, "model": m, "entity": ds.entity, "time": ds.time,
                                "se_note": models.PANEL_COV[c]}], ds.labels)
@@ -139,6 +142,7 @@ elif saved and saved[0] == "tests":
     allt = pd.concat([pd.DataFrame(rows), tests], ignore_index=True)
     st.dataframe(ui.fmt_table(allt, 4), hide_index=True, width="stretch",
                  column_config={"If rejected": st.column_config.TextColumn(width="large")})
+    ui.explain_tests(allt, "panel")
     rej = dict(zip(allt["Test"].str.split(" ").str[0], allt["Reject H0 at 5%?"] == "Yes"))
     effects = rej.get("Breusch-Pagan") or (pool_p is not None and pool_p < 0.05)
     model_rec = ("fixed effects" if rej.get("Hausman") else "random effects") if effects \

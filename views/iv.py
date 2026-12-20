@@ -13,6 +13,7 @@ ui.header("IV / 2SLS", "Instrumental variables for regressors that are endogenou
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("iv", ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "iv_y")
@@ -87,6 +88,8 @@ if saved:
     st.markdown("#### 3. Specification tests")
     if len(out.tests):
         st.dataframe(ui.fmt_table(out.tests), hide_index=True, width="stretch")
+        ui.explain_tests(pd.concat([out.tests, pd.DataFrame([{
+            "Test": "First-stage F", "Statistic": float("nan"), "p-value": float("nan")}])]), "iv")
         st.caption("Wu-Hausman / C statistic: rejecting means OLS is inconsistent and IV is "
                    "needed. Anderson-Rubin: a test of the endogenous effect that stays valid even "
                    "with weak instruments; if it rejects, the effect is not zero whatever the "

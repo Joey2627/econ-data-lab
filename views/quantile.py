@@ -13,6 +13,7 @@ ui.header("Quantile regression", "How the effect of x changes across the distrib
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 ui.research_banner(ds)
+ui.advisor_note("quantile", ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "qr_y")

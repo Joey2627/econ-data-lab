@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from econlab import advanced as adv
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import ui
 
@@ -10,6 +11,7 @@ ui.header("IV / 2SLS", "Instrumental variables for regressors that are endogenou
           eyebrow="Regression")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "iv_y")
@@ -29,6 +31,7 @@ with st.container(border=True):
     go = st.button("Estimate 2SLS", type="primary", disabled=not (endog and instr))
 
 if go:
+    ui.record_run("iv")
     d = ds.df if sample == "All" else ds.df[ds.df[ds.entity] == sample]
     try:
         st.session_state["iv_out"] = (adv.iv2sls(d, y, endog, instr, exog, cov, ds.entity), y,
@@ -44,6 +47,7 @@ if saved:
     st.caption(f"{out.nobs:,} observations · {cov_label} standard errors")
     ui.stat_tiles(out.stats, ["Observations", "R-squared", "Adjusted R-squared", "Prob (Wald)"])
     ui.interpretation(interp.iv(out, y, endog_, instr_, ds.labels))
+    ui.rq_answer("iv", out, y, ds)
 
     st.markdown("#### 1. First stage: are the instruments strong?")
     st.dataframe(ui.fmt_table(out.first_stage.rename(index=lambda i: ds.labels.get(i, i))),
@@ -70,6 +74,7 @@ if saved:
         st.dataframe(ui.fmt_table(comp.rename(index=lambda i: ds.labels.get(i, i))), width="stretch")
     with st.expander("Full linearmodels output"):
         st.code(str(out.result.summary), language=None)
+    ui.credibility("iv", f"IV / 2SLS: {ds.label(y)}", cred.iv(out, len(instr_), len(endog_)))
     ui.downloads("iv2sls", {"Coefficients": out.table, "First stage": out.first_stage,
                             "Tests": out.tests.set_index("Test") if len(out.tests) else out.tests},
                  str(out.result.summary))

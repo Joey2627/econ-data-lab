@@ -14,6 +14,10 @@ ui.setup()  # styles live in the app shell, so they persist while pages switch
 
 pages = {
     "": [st.Page("views/home.py", title="Home", icon=":material/home:", default=True)],
+    "Research": [
+        st.Page("views/research.py", title="Research question", icon=":material/help:"),
+        st.Page("views/credibility.py", title="Credibility report", icon=":material/fact_check:"),
+    ],
     "Data": [
         st.Page("views/data.py", title="Get data", icon=":material/database:"),
         st.Page("views/clean.py", title="Clean data", icon=":material/cleaning_services:"),

@@ -3,6 +3,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import ui
 
@@ -10,6 +11,7 @@ ui.header("Quantile regression", "How the effect of x changes across the distrib
           "at the bottom, the middle and the top.", image="card_quantile.png", eyebrow="Regression")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "qr_y")
@@ -19,6 +21,7 @@ with st.container(border=True):
     go_btn = st.button("Estimate", type="primary", disabled=not (xs and qs))
 
 if go_btn:
+    ui.record_run("quantile")
     try:
         st.session_state["qr_out"] = (adv.quantile_reg(ds.df, y, xs, tuple(sorted(qs))), y, xs)
     except Exception as err:
@@ -49,6 +52,7 @@ if saved:
     fig.update_layout(height=380, margin=dict(t=50), legend=dict(orientation="h", y=-0.25))
     st.plotly_chart(fig, width="stretch")
     ui.interpretation(interp.quantile(out, y, xs, ds.labels))
+    ui.rq_answer("quantile", out, y, ds)
 
     tabs = st.tabs([f"q = {q:g}" for q in out.tables] + ["OLS"])
     for tab, (q, t) in zip(tabs, out.tables.items()):
@@ -57,6 +61,7 @@ if saved:
             st.caption(f"Pseudo R² = {out.pseudo_r2[q]:.4f}")
     with tabs[-1]:
         ui.show_coefs(out.ols, ds.labels)
+    ui.credibility("quantile", f"Quantile regression: {ds.label(y)}", cred.quantile(out))
     ui.downloads("quantile", {"Coefficients by quantile": w.set_index(["quantile", "variable"])})
 
 ui.footer()

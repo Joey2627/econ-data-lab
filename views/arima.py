@@ -3,6 +3,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import ui
 from econlab.data import gaps, longest_run
@@ -11,6 +12,7 @@ ui.header("ARIMA forecasting", "Model one series on its own past and forecast it
           "confidence bands.", image="card_arima.png", eyebrow="Time series")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 if not ds.time:
     st.info("ARIMA needs a time column. Set one when you upload the file.")
@@ -40,6 +42,7 @@ with st.container(border=True):
     go_btn = st.button("Estimate and forecast", type="primary")
 
 if go_btn:
+    ui.record_run("arima")
     d0 = ds.series(unit)[[ds.time, y]].dropna()
     note = ""
     if gaps(d0[ds.time]):
@@ -73,6 +76,7 @@ if saved:
     fig.update_layout(height=430, legend=dict(orientation="h", y=-0.15), margin=dict(t=20))
     st.plotly_chart(fig, width="stretch")
     ui.interpretation(interp.arima(out, y, ds.labels, level))
+    ui.rq_answer("arima", out, y, ds)
 
     c1, c2 = st.columns([1, 1])
     with c1:
@@ -101,6 +105,8 @@ if saved:
             st.dataframe(ui.fmt_table(out.search.head(15), 2), hide_index=True, width="stretch")
     with st.expander("Full statsmodels output"):
         st.code(out.result.summary().as_text(), language=None)
+    ui.credibility("arima", f"{out.stats.loc['Model', 'Value']}: {ds.label(y)}",
+                   cred.arima(out, out.fitted["actual"], len(out.forecast)))
     ui.downloads("arima", {"Forecast": fc.set_index("period"), "Coefficients": out.table},
                  out.result.summary().as_text())
 

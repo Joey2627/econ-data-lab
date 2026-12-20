@@ -139,6 +139,37 @@ div[data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapp
 }}
 [class*="st-key-interp"] li {{ margin-bottom: .35rem; line-height: 1.5; }}
 
+/* Research question banner and answer */
+.el-rq {{
+  background: {NAVY}; color: #E2E8F0; border-radius: 12px; padding: .7rem 1.1rem;
+  margin: .2rem 0 1rem 0; font-size: .92rem;
+}}
+.el-rq b {{ color: white; }}
+.el-rq .el-rq-tag {{
+  color: #7DD3C8; font-weight: 700; font-size: .72rem; letter-spacing: .08em;
+  text-transform: uppercase; display: block; margin-bottom: .15rem;
+}}
+.el-answer {{
+  border-radius: 12px; padding: .85rem 1.15rem; margin: .4rem 0 1.1rem 0; border: 1px solid;
+}}
+.el-answer .el-answer-h {{ font-weight: 700; font-size: 1.02rem; margin-bottom: .25rem; }}
+.el-answer .el-answer-q {{ color: {MUTED}; font-size: .85rem; margin-bottom: .35rem; }}
+.el-answer.supported, .el-answer.found {{ background: #ECFDF5; border-color: #A7F3D0; }}
+.el-answer.partial {{ background: #FFFBEB; border-color: #FDE68A; }}
+.el-answer.contradicted {{ background: #FEF2F2; border-color: #FECACA; }}
+.el-answer.not_supported, .el-answer.none, .el-answer.na {{ background: #F8FAFC; border-color: #E2E8F0; }}
+[class*="st-key-cred"] {{
+  border: 1px solid #E2E8F0; border-radius: 12px; padding: 1rem 1.2rem .6rem 1.2rem;
+  background: white; margin: .6rem 0 1.2rem 0;
+}}
+.el-grade {{
+  display: inline-block; padding: .15rem .65rem; border-radius: 999px; font-weight: 700;
+  font-size: .85rem; margin-left: .5rem;
+}}
+.el-grade.Strong {{ background: #D1FAE5; color: #065F46; }}
+.el-grade.Moderate {{ background: #FEF3C7; color: #92400E; }}
+.el-grade.Weak {{ background: #FEE2E2; color: #991B1B; }}
+
 /* Footer */
 .el-footer {{
   margin-top: 56px; padding: 28px 30px; border-radius: 18px; background: {NAVY}; color: #94A3B8;
@@ -182,6 +213,110 @@ def interpretation(points: list[str], key: str = "main", title: str = "What the 
             st.code(as_paragraph(points), language=None, wrap_lines=True)
 
 
+# --- research question and credibility --------------------------------------------------
+
+RQ_PAGE = "views/research.py"
+CRED_PAGE = "views/credibility.py"
+
+
+def get_rq() -> dict | None:
+    rq = st.session_state.get("rq")
+    return rq if rq and rq.get("y") else None
+
+
+def _bold_html(text: str) -> str:
+    import re
+    return re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+
+
+def research_banner(ds: Dataset | None = None):
+    """The research question at the top of an estimation page."""
+    from econlab.research import hypotheses
+    rq = get_rq()
+    labels = ds.labels if ds else {}
+    if not rq:
+        st.page_link(RQ_PAGE, label="State a research question first: results will then be "
+                     "checked against it", icon=":material/help:")
+        return
+    _, h1 = hypotheses(rq, labels)
+    st.markdown(f'<div class="el-rq"><span class="el-rq-tag">Your research question</span>'
+                f'<b>{rq["question"]}</b><br>Hypothesis: {h1}</div>', unsafe_allow_html=True)
+
+
+def record_run(kind: str):
+    """Count estimations per page (specification search) and when the first one ran."""
+    import time
+    runs = st.session_state.setdefault("runs", {})
+    first = st.session_state.setdefault("first_run", {})
+    runs[kind] = runs.get(kind, 0) + 1
+    first.setdefault(kind, time.time())
+    st.session_state.pop(f"robust_{kind}", None)
+
+
+def rq_answer(kind: str, out, y_used: str | None, ds: Dataset):
+    from econlab.research import answer
+    a = answer(get_rq(), kind, out, y_used, ds.labels)
+    st.session_state.setdefault("answers", {})[kind] = a
+    if a is None:
+        return None
+    st.markdown(f'<div class="el-answer {a["status"]}"><div class="el-answer-q">Answer to: '
+                f'{get_rq()["question"]}</div><div class="el-answer-h">{a["headline"]}</div>'
+                f'{_bold_html(a["detail"])}</div>', unsafe_allow_html=True)
+    return a
+
+
+def credibility(kind: str, title: str, checks: list, robustness=None):
+    """Score card. `robustness` is an optional callable returning (table, Check)."""
+    from econlab import credibility as cred
+    rq = get_rq()
+    runs = st.session_state.get("runs", {}).get(kind, 1)
+    first = st.session_state.get("first_run", {}).get(kind)
+    rob_key = f"robust_{kind}"
+    rob = st.session_state.get(rob_key)
+    if rob is not None and rob[0] != title:
+        rob = None
+    allc = cred.transparency(rq, runs, first) + list(checks) + ([rob[2]] if rob else [])
+    sc, grade = cred.score(allc)
+    st.session_state.setdefault("cred", {})[kind] = {
+        "title": title, "score": sc, "grade": grade, "checks": allc,
+        "answer": st.session_state.get("answers", {}).get(kind),
+        "robustness": rob[1] if rob else None}
+    with st.container(key=f"cred_{kind}"):
+        c1, c2 = st.columns([3, 1])
+        c1.markdown(f"#### 🛡️ Research credibility <span class='el-grade {grade}'>{grade}</span>",
+                    unsafe_allow_html=True)
+        c2.metric("Score", f"{sc} / 100")
+        st.progress(sc / 100)
+        n = {s: sum(c.status == s for c in allc) for s in ("pass", "warn", "fail")}
+        st.caption(f"✅ {n['pass']} passed · ⚠️ {n['warn']} warnings · ❌ {n['fail']} problems. "
+                   "The score is a guide to how much weight the result can bear, not a verdict "
+                   "on the research.")
+        order = {"fail": 0, "warn": 1, "pass": 2, "info": 3}
+        frame = cred.to_frame(sorted(allc, key=lambda c: order[c.status]))
+        st.dataframe(frame, hide_index=True, width="stretch",
+                     column_config={"": st.column_config.TextColumn(width="small"),
+                                    "Finding": st.column_config.TextColumn(width="large"),
+                                    "What to do": st.column_config.TextColumn(width="large")})
+        if robustness is not None:
+            if st.button("Run robustness checks", key=f"rob_btn_{kind}",
+                         icon=":material/verified:",
+                         help="Re-estimates the model in several reasonable ways and checks "
+                              "whether the key result survives."):
+                with st.spinner("Re-estimating..."):
+                    try:
+                        table, chk = robustness()
+                        st.session_state[rob_key] = (title, table, chk)
+                    except Exception as err:
+                        st.error(f"Robustness checks failed: {err}")
+                        return
+                st.rerun()
+            if rob:
+                st.markdown("**Robustness checks**")
+                st.dataframe(fmt_table(rob[1]), hide_index=True, width="stretch")
+        st.page_link(CRED_PAGE, label="See the full credibility report for all your models",
+                     icon=":material/fact_check:")
+
+
 def card(title: str, body: str):
     st.markdown(f'<div class="el-card"><h4>{title}</h4><p>{body}</p></div>',
                 unsafe_allow_html=True)
@@ -219,18 +354,32 @@ def dataset_badge(ds: Dataset):
                f"{len(ds.variables())} variables")
 
 
+# Widgets that take their starting value from the research question.
+RQ_Y_KEYS = {"ols_y", "pn_y", "qr_y", "iv_y", "did_y", "ardl_y", "ar_y"}
+RQ_X_KEYS = {"ols_x", "pn_x", "qr_x", "ardl_x", "iv_endog"}
+
+
 def pick_var(label: str, ds: Dataset, key: str, exclude=(), index: int = 0, **kw):
     opts = [v for v in ds.variables() if v not in exclude]
     if not opts:
         st.warning("No numeric variables left to choose from.")
         st.stop()
+    rq = get_rq()
+    if rq and key in RQ_Y_KEYS and key not in st.session_state and rq.get("y") in opts:
+        index = opts.index(rq["y"])
     return st.selectbox(label, opts, index=min(index, len(opts) - 1),
                         format_func=ds.label, key=key, **kw)
 
 
 def pick_vars(label: str, ds: Dataset, key: str, exclude=(), default=None, **kw):
     opts = [v for v in ds.variables() if v not in exclude]
-    default = [d for d in (default or []) if d in opts]
+    rq = get_rq()
+    if rq and key not in st.session_state:
+        if key in RQ_X_KEYS and rq.get("x"):
+            default = [*(default or []), rq["x"]]
+        elif key == "var_cols":
+            default = [*(default or []), rq.get("y"), rq.get("x")]
+    default = list(dict.fromkeys(d for d in (default or []) if d in opts))
     return st.multiselect(label, opts, default=default, format_func=ds.label, key=key, **kw)
 
 

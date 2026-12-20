@@ -3,6 +3,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from econlab import advanced as adv
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import ui
 
@@ -11,6 +12,7 @@ ui.header("Difference-in-differences", "The effect of a policy or shock: compare
           eyebrow="Causal inference")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 if not (ds.is_panel and ds.time and pd.api.types.is_numeric_dtype(ds.df[ds.time])):
     st.info("Difference-in-differences needs panel data: several units (such as countries) with a "
@@ -47,6 +49,7 @@ with st.container(border=True):
                        disabled=not ((treated and start) or tcol))
 
 if go_btn:
+    ui.record_run("did")
     try:
         st.session_state["did_out"] = (adv.did(ds.df, ds.entity, ds.time, y, controls, treated,
                                                start, tcol, method, window), y)
@@ -67,6 +70,7 @@ if saved:
     c4.metric("Treated / control units", f"{int(out.stats.loc['Treated units', 'Value'])} / "
                                          f"{int(out.stats.loc['Control units', 'Value'])}")
     ui.interpretation(interp.did(out, y, ds.time, ds.labels, ds.entity or "unit"))
+    ui.rq_answer("did", out, y, ds)
     st.caption("Standard errors are clustered by unit.")
 
     t = out.trends
@@ -115,6 +119,7 @@ if saved:
     tables = {"Estimate": out.estimate, "Coefficients": out.table, "Trends": out.trends.set_index(ds.time)}
     if out.event is not None:
         tables["Event study"] = out.event.set_index("k")
+    ui.credibility("did", f"Difference-in-differences: {lab}", cred.did(out))
     ui.downloads("did", tables)
 
 ui.footer()

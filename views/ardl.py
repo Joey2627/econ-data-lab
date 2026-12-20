@@ -2,6 +2,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import models, ui
 from econlab.data import gaps, longest_run
@@ -11,6 +12,7 @@ ui.header("ARDL and bounds test", "Autoregressive distributed lag models for tim
           image="card_ardl.png", eyebrow="Cointegration")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 if not ds.time:
     st.info("ARDL needs a time column. Set one when you upload the file.")
@@ -51,6 +53,7 @@ with st.container(border=True):
     go_btn = st.button("Estimate ARDL", type="primary", disabled=not xs)
 
 if go_btn:
+    ui.record_run("ardl")
     d = ds.series(unit)[[ds.time, y, *xs]]
     try:
         d = models.complete_rows(d, [ds.time, y, *xs])
@@ -80,6 +83,7 @@ if saved:
     st.caption(f"Sample {times[0]}–{times[-1]} · {out.stats.loc['Observations', 'Value']} observations "
                "used after lags")
     ui.interpretation(interp.ardl(out, y, ds.labels))
+    ui.rq_answer("ardl", out, y, ds)
 
     # Bounds test
     b = out.bounds
@@ -145,6 +149,7 @@ if saved:
         st.code(out.uecm.summary().as_text(), language=None)
 
     bounds_table = crit.assign(F_statistic=b["F statistic"])
+    ui.credibility("ardl", f"ARDL: {lab(y)}" + (f" ({unit})" if unit else ""), cred.ardl(out))
     ui.downloads("ardl", {"Long run": out.long_run, "Short run": out.table,
                           "Bounds test": bounds_table},
                  out.ardl.summary().as_text() + "\n\n" + out.uecm.summary().as_text())

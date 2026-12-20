@@ -4,6 +4,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import ui
 from econlab.data import gaps, longest_run
@@ -13,6 +14,7 @@ ui.header("VAR and Granger causality", "Several time series that drive each othe
           image="card_var.png", eyebrow="Time series")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 if not ds.time:
     st.info("A VAR needs a time column. Set one when you upload the file.")
@@ -52,6 +54,7 @@ def series():
 
 try:
     if run:
+        ui.record_run("var")
         d, note = series()
         st.session_state["var_out"] = ("var", adv.var_model(d, cols, int(maxlags), ic, int(fixed) or None,
                                                             trend, int(steps)), note, unit)
@@ -80,6 +83,7 @@ if saved and saved[0] == "var":
         st.warning("The VAR is not stable (a root lies on or outside the unit circle), so impulse "
                    "responses will not die out. Use differenced or stationary variables.")
     ui.interpretation(interp.var(out, ds.labels))
+    ui.rq_answer("var", out, None, ds)
 
     st.markdown("#### 1. Granger causality")
     g = out.granger.copy()
@@ -125,6 +129,7 @@ if saved and saved[0] == "var":
     c2.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
     with st.expander("Full statsmodels output"):
         st.code(str(out.result.summary()), language=None)
+    ui.credibility("var", f"VAR({out.lag})" + (f" ({unit})" if unit else ""), cred.var(out))
     ui.downloads("var", {"Granger": out.granger.set_index("Cause (x)"),
                          "Impulse responses": out.irf.set_index("response"),
                          "Variance decomposition": out.fevd.set_index("variable")},

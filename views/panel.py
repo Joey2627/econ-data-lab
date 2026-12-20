@@ -1,5 +1,6 @@
 import streamlit as st
 
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import models, ui
 
@@ -7,6 +8,7 @@ ui.header("Panel data", "Many units observed over time: fixed effects, random ef
           image="card_panel.png", eyebrow="Panel data")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 if not (ds.is_panel and ds.time):
     st.info("Panel models need a unit column (such as country) and a time column with more than "
@@ -45,6 +47,8 @@ def sample():
 
 try:
     if run:
+        ui.record_run("panel")
+        st.session_state["pn_spec"] = (y, xs, sample())
         st.session_state["pn_out"] = ("fit", models.panel(sample(), ds.entity, ds.time, y, xs, model, cov),
                                       model, cov)
     if run_h:
@@ -64,7 +68,9 @@ if saved and saved[0] == "fit":
                f"{models.PANEL_COV[c]} standard errors")
     ui.stat_tiles(out.stats, ["Observations", "R-squared (within)", "R-squared (overall)",
                               "Prob (F statistic)"])
-    ui.interpretation(interp.panel(out, m, y, ds.labels, ds.entity or "unit"))
+    py, pxs, pdata = st.session_state.get("pn_spec", (y, xs, None))
+    ui.interpretation(interp.panel(out, m, py, ds.labels, ds.entity or "unit"))
+    ui.rq_answer("panel", out, py, ds)
     ui.show_coefs(out.table, ds.labels)
     if m in ("fe", "twfe", "te") and "const" in out.table.index:
         st.caption("The constant is the average of the fixed effects (as in Stata's xtreg, fe).")
@@ -72,6 +78,13 @@ if saved and saved[0] == "fit":
         ui.show_stats(out.stats)
     with st.expander("Full linearmodels output"):
         st.code(str(out.result.summary), language=None)
+    rq_x = (ui.get_rq() or {}).get("x")
+    key = rq_x if rq_x in pxs else pxs[0]
+    ui.credibility("panel", f"Panel, {models.PANEL_MODELS[m].lower()}: {ds.label(py)}",
+                   cred.panel(out, m, c),
+                   robustness=(lambda: cred.robustness_panel(pdata, ds.entity, ds.time, py, pxs,
+                                                             key, m, c))
+                   if pdata is not None else None)
     ui.downloads("panel", {"Coefficients": out.table, "Model stats": out.stats},
                  str(out.result.summary))
 

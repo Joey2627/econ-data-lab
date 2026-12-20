@@ -1,6 +1,7 @@
 import plotly.express as px
 import streamlit as st
 
+from econlab import credibility as cred
 from econlab import interpret as interp
 from econlab import models, ui
 
@@ -8,6 +9,7 @@ ui.header("OLS regression", "Ordinary least squares with robust inference and di
           image="card_ols.png", eyebrow="Regression")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
+ui.research_banner(ds)
 
 with st.container(border=True):
     y = ui.pick_var("Dependent variable (y)", ds, "ols_y")
@@ -34,6 +36,7 @@ with st.container(border=True):
     go = st.button("Run regression", type="primary", disabled=not xs)
 
 if go:
+    ui.record_run("ols")
     d = ds.df
     if sample != "All":
         d = d[d[ds.entity] == sample]
@@ -56,6 +59,7 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     ui.stat_tiles(out.stats, ["Observations", "R-squared", "Adjusted R-squared", "Prob (F statistic)"])
     cov_key = next((k for k, v in models.COV_TYPES.items() if v == cov_label), "HC1")
     ui.interpretation(interp.ols(out, y, ds.labels, cov_key))
+    ui.rq_answer("ols", out, y, ds)
     ui.show_coefs(out.table, ds.labels)
     with st.expander("All model statistics"):
         ui.show_stats(out.stats)
@@ -81,6 +85,11 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     with st.expander("Full statsmodels output"):
         st.code(out.result.summary().as_text(), language=None)
 
+    rq_x = (ui.get_rq() or {}).get("x")
+    key = rq_x if rq_x in xs else xs[0]
+    ui.credibility("ols", f"OLS: {ds.label(y)}", cred.ols(out, cov_key, ds.is_panel),
+                   robustness=lambda: cred.robustness_ols(ds.df.loc[out.data.index], y, xs, key,
+                                                          cov_key, ds.entity, ds.time))
     ui.downloads("ols", {"Coefficients": out.table, "Model stats": out.stats,
                          "Diagnostics": out.diagnostics.set_index("Test")},
                  out.result.summary().as_text())

@@ -21,6 +21,7 @@ pages = {
     "Data": [
         st.Page("views/data.py", title="Get data", icon=":material/database:"),
         st.Page("views/clean.py", title="Clean data", icon=":material/cleaning_services:"),
+        st.Page("views/dictionary.py", title="Data dictionary", icon=":material/menu_book:"),
         st.Page("views/explore.py", title="Explore", icon=":material/monitoring:"),
     ],
     "Regression": [

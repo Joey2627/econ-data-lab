@@ -82,7 +82,7 @@ class OLSOutput:
 
 def ols(df: pd.DataFrame, y: str, xs: list[str], cov: str = "HC1",
         hac_lags: int | None = None, groups: str | None = None,
-        constant: bool = True) -> OLSOutput:
+        constant: bool = True, time_series: bool = False) -> OLSOutput:
     if not xs:
         raise ValueError("Pick at least one explanatory variable.")
     if y in xs:
@@ -116,20 +116,38 @@ def ols(df: pd.DataFrame, y: str, xs: list[str], cov: str = "HC1",
         "BIC": res.bic,
         "Log-likelihood": res.llf,
     }})
-    return OLSOutput(res, table, model_stats, ols_diagnostics(res, constant),
+    return OLSOutput(res, table, model_stats, ols_diagnostics(res, constant, time_series),
                      vif_table(X) if constant else pd.DataFrame(), len(d), d)
 
 
-def ols_diagnostics(res, constant: bool = True) -> pd.DataFrame:
-    """Standard residual tests for an OLS fit (computed on classical residuals)."""
+def ols_diagnostics(res, constant: bool = True, time_series: bool = False) -> pd.DataFrame:
+    """Standard residual tests for an OLS fit (computed on classical residuals).
+    `time_series` adds the Breusch-Godfrey test (rows must be in time order)."""
     rows = []
     resid, exog = res.resid, res.model.exog
     if constant and exog.shape[1] > 1:
         lm, lm_p, _, _ = het_breuschpagan(resid, exog)
         rows.append(("Breusch-Pagan (heteroskedasticity)", lm, lm_p,
                      "H0: constant error variance"))
+    if constant and 1 < exog.shape[1] <= 12 and len(resid) > exog.shape[1] ** 2:
+        try:
+            from statsmodels.stats.diagnostic import het_white
+            w, w_p, _, _ = het_white(resid, exog)
+            rows.append(("White (heteroskedasticity, general form)", w, w_p,
+                         "H0: constant error variance"))
+        except Exception:
+            pass
     jb, jb_p, _, _ = jarque_bera(resid)
     rows.append(("Jarque-Bera (normality)", jb, jb_p, "H0: errors are normal"))
+    if time_series:
+        try:
+            from statsmodels.stats.diagnostic import acorr_breusch_godfrey
+            lags = min(4, max(1, int(res.nobs) // 10))
+            bg, bg_p, _, _ = acorr_breusch_godfrey(res, nlags=lags)
+            rows.append((f"Breusch-Godfrey LM({lags}) (serial correlation)", bg, bg_p,
+                         "H0: no serial correlation"))
+        except Exception:
+            pass
     try:
         reset = linear_reset(res, power=2, use_f=True)
         rows.append(("Ramsey RESET (functional form)", float(reset.statistic), float(reset.pvalue),
@@ -141,6 +159,40 @@ def ols_diagnostics(res, constant: bool = True) -> pd.DataFrame:
     dw = pd.DataFrame([("Durbin-Watson (autocorrelation)", durbin_watson(resid), np.nan,
                         "≈2: none; <2: positive; >2: negative", "")], columns=out.columns)
     return pd.concat([out, dw], ignore_index=True)
+
+
+def influence(out: OLSOutput, top: int = 15) -> tuple[pd.DataFrame, dict]:
+    """The observations that move the estimates most (Cook's distance, leverage,
+    studentized residuals), with the usual cut-offs: Cook's D > 4/n, leverage > 2k/n,
+    |studentized residual| > 3."""
+    res = out.result
+    inf = res.get_influence()
+    n, k = int(res.nobs), int(res.df_model + (1 if "const" in res.params.index else 0))
+    t = pd.DataFrame({"Cook's distance": inf.cooks_distance[0],
+                      "Leverage": inf.hat_matrix_diag,
+                      "Studentized residual": inf.resid_studentized_external},
+                     index=out.data.index)
+    cut = {"Cook's distance": 4 / n, "Leverage": 2 * k / n, "Studentized residual": 3.0}
+    t["Influential?"] = np.where((t["Cook's distance"] > cut["Cook's distance"])
+                                 | (t["Studentized residual"].abs() > 3), "Yes", "No")
+    return t.sort_values("Cook's distance", ascending=False).head(top), cut
+
+
+def standardized_coefs(out: OLSOutput, y: str) -> pd.DataFrame:
+    """Beta coefficients (effect of a 1-SD change in x, in SDs of y) and elasticities
+    at the means (% change in y for a 1% change in x)."""
+    d = out.data
+    rows = []
+    for x in out.table.index:
+        if x == "const" or x not in d.columns:
+            continue
+        b = out.table.loc[x, "Coefficient"]
+        sx, sy = d[x].std(), d[y].std()
+        mx, my = d[x].mean(), d[y].mean()
+        rows.append({"Variable": x, "Coefficient": b,
+                     "Standardized (beta)": b * sx / sy if sy else np.nan,
+                     "Elasticity at means": b * mx / my if my else np.nan})
+    return pd.DataFrame(rows).set_index("Variable") if rows else pd.DataFrame()
 
 
 def vif_table(X: pd.DataFrame) -> pd.DataFrame:
@@ -440,6 +492,70 @@ def _ardl_diagnostics(res) -> pd.DataFrame:
     return out
 
 
+def integration_check(d: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
+    """ARDL pre-test: the bounds test is valid for I(0) and I(1) regressors, not I(2).
+
+    ADF on the first difference of each variable: if even the difference has a unit
+    root, the variable is I(2) and the bounds test's critical values do not apply."""
+    rows = []
+    for c in cols:
+        s = _clean(d[c])
+        try:
+            lv = adf_test(s)
+            df1 = adf_test(s.diff().dropna())
+        except Exception:
+            continue
+        i2 = df1["p-value"] >= 0.05
+        rows.append({"Variable": c, "ADF p-value (level)": lv["p-value"],
+                     "ADF p-value (difference)": df1["p-value"],
+                     "Order": "I(0)" if lv["p-value"] < 0.05 else ("I(2)?" if i2 else "I(1)"),
+                     "OK for ARDL?": "No: may be I(2)" if i2 and lv["p-value"] >= 0.05 else "Yes"})
+    return pd.DataFrame(rows)
+
+
+def ardl_ranking(d: pd.DataFrame, y: str, xs: list[str], maxlag: int, maxorder: int,
+                 trend: str = "c", ic: str = "aic", top: int = 10) -> pd.DataFrame:
+    """The best lag structures by information criterion (lower is better)."""
+    from statsmodels.tsa.ardl import ardl_select_order
+    data = complete_rows(d.astype({c: float for c in [y, *xs]}), [y, *xs]).reset_index(drop=True)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        sel = ardl_select_order(data[y], maxlag, data[xs], maxorder, trend=trend, ic=ic)
+    crit = getattr(sel, ic)   # index: criterion value; values: (p, {x: q or None}), best first
+    rows = []
+    for val, spec in crit.head(top).items():
+        p, dl = spec if isinstance(spec, tuple) and len(spec) == 2 else (spec, {})
+        qs = [("–" if (dl or {}).get(x) is None else str((dl or {})[x])) for x in xs]
+        rows.append({"Model": f"ARDL({p or 0}, {', '.join(qs)})", ic.upper(): float(val)})
+    out = pd.DataFrame(rows).drop_duplicates("Model")
+    if len(out):
+        out[f"Δ{ic.upper()} vs best"] = out[ic.upper()] - out[ic.upper()].min()
+    return out.reset_index(drop=True)
+
+
+def cusumsq(res) -> pd.DataFrame:
+    """CUSUM of squares with approximate 5% bands (variance stability)."""
+    from statsmodels.stats.diagnostic import recursive_olsresiduals
+    y, X = getattr(res.model, "_y", None), getattr(res.model, "_x", None)
+    if y is None or X is None:
+        raise ValueError("CUSUM of squares is not available for this model.")
+    ols_res = sm.OLS(np.asarray(y), np.asarray(X)).fit()
+    rr = np.asarray(recursive_olsresiduals(ols_res)[0])
+    k = X.shape[1]
+    w = rr[k:]
+    w = w[np.isfinite(w)]
+    m = len(w)
+    if m < 5:
+        raise ValueError("Too few observations for CUSUM of squares.")
+    s = np.cumsum(w ** 2) / np.sum(w ** 2)
+    t = np.arange(1, m + 1)
+    c0 = 1.358 / np.sqrt(m / 2)   # Edgerton-Wells / Durbin approx. 5% band
+    start = int(res.model.hold_back) if hasattr(res.model, "hold_back") else 0
+    nobs = len(y)
+    return pd.DataFrame({"row": start + np.arange(nobs - m, nobs), "CUSUMSQ": s,
+                         "expected": t / m, "lower": t / m - c0, "upper": t / m + c0})
+
+
 def cusum(res) -> pd.DataFrame:
     """CUSUM of recursive residuals with 5% bands (Brown, Durbin & Evans 1975)."""
     from statsmodels.stats.diagnostic import recursive_olsresiduals
@@ -589,6 +705,73 @@ def hausman(df: pd.DataFrame, entity: str, time: str, y: str, xs: list[str]) -> 
                else "Do not reject H0 at 5%: random effects is consistent and more efficient.")
     return {"statistic": stat, "df": k, "p-value": p, "note": note, "comparison": comp,
             "verdict": verdict}
+
+
+def panel_tests(df: pd.DataFrame, entity: str, time: str, y: str, xs: list[str]) -> pd.DataFrame:
+    """Specification tests that decide which panel model and standard errors to use.
+
+    - Breusch-Pagan LM (unbalanced form, Baltagi-Li): are there unit effects at all?
+      Rejecting means pooled OLS is inappropriate (use RE or FE).
+    - Pesaran CD: are the residuals of different units correlated (common shocks)?
+      Rejecting means using Driscoll-Kraay standard errors.
+    - Wooldridge test for AR(1) errors: rejecting means clustering by unit is essential.
+    """
+    from linearmodels.panel import FirstDifferenceOLS, PooledOLS
+    dep, exog = _panel_frame(df, entity, time, y, xs)
+    rows = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        pooled = PooledOLS(dep, sm.add_constant(exog, has_constant="add")).fit()
+    e = pooled.resids
+    g = e.groupby(level=0)
+    Ti = g.size()
+    sum_e = g.sum()
+    lm = (Ti.sum() ** 2 / (2 * (Ti * (Ti - 1)).sum())) * ((sum_e ** 2).sum() / (e ** 2).sum() - 1) ** 2
+    rows.append({"Test": "Breusch-Pagan LM (random effects)", "Statistic": float(lm),
+                 "p-value": float(stats.chi2.sf(lm, 1)), "Null hypothesis": "no unit effects "
+                 "(pooled OLS is fine)", "If rejected": "Use random or fixed effects, not pooled OLS."})
+
+    fe = panel(df, entity, time, y, xs, "fe", "unadjusted").result
+    r = fe.resids.unstack(level=0)          # periods × units
+    units = list(r.columns)
+    total, pairs = 0.0, 0
+    for i in range(len(units)):
+        for j in range(i + 1, len(units)):
+            ab = r[[units[i], units[j]]].dropna()
+            if len(ab) < 3 or ab.iloc[:, 0].std() == 0 or ab.iloc[:, 1].std() == 0:
+                continue
+            rho = np.corrcoef(ab.iloc[:, 0], ab.iloc[:, 1])[0, 1]
+            total += np.sqrt(len(ab)) * rho
+            pairs += 1
+    if pairs:
+        n = len(units)
+        cd = np.sqrt(2 / (n * (n - 1))) * total
+        rows.append({"Test": "Pesaran CD (cross-sectional dependence)", "Statistic": float(cd),
+                     "p-value": float(2 * stats.norm.sf(abs(cd))),
+                     "Null hypothesis": "residuals of different units are uncorrelated",
+                     "If rejected": "Common shocks hit all units: use Driscoll-Kraay standard errors "
+                                    "or time fixed effects."})
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            fd = FirstDifferenceOLS(dep, exog).fit()
+        u = fd.resids
+        ul = u.groupby(level=0).shift(1)
+        d2 = pd.DataFrame({"u": u, "ul": ul}).dropna()
+        clusters = pd.factorize(d2.index.get_level_values(0))[0]
+        w = sm.OLS(d2["u"], d2[["ul"]]).fit(cov_type="cluster", cov_kwds={"groups": clusters})
+        f = float(((w.params["ul"] + 0.5) / w.bse["ul"]) ** 2)
+        n_g = len(set(clusters))
+        rows.append({"Test": "Wooldridge (serial correlation in panel)", "Statistic": f,
+                     "p-value": float(stats.f.sf(f, 1, max(n_g - 1, 1))),
+                     "Null hypothesis": "no first-order autocorrelation",
+                     "If rejected": "Errors are serially correlated: cluster by unit (or use "
+                                    "Driscoll-Kraay)."})
+    except Exception:
+        pass
+    out = pd.DataFrame(rows)
+    out.insert(3, "Reject H0 at 5%?", np.where(out["p-value"] < 0.05, "Yes", "No"))
+    return out
 
 
 def compare_panel(df, entity, time, y, xs, models: list[str], cov: str) -> pd.DataFrame:

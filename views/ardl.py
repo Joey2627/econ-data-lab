@@ -68,6 +68,16 @@ if go_btn:
                 f"{d[ds.time].min()}–{d[ds.time].max()} ({len(d)} of {full} rows).")
     try:
         out = models.ardl(d, y, xs, int(maxlag), int(maxorder), ic, trend, case, fixed)
+        try:
+            integ = models.integration_check(d, [y, *xs])
+        except Exception:
+            integ = None
+        try:
+            ranking = None if fixed else models.ardl_ranking(d, y, xs, int(maxlag), int(maxorder),
+                                                             trend, ic)
+        except Exception:
+            ranking = None
+        st.session_state["ardl_extra"] = (integ, ranking)
         st.session_state["ardl_out"] = (out, unit, note, list(d[ds.time]))
         ui.record_model("ardl", f"ARDL: {ds.label(y)}" + (f" ({unit})" if unit else ""),
                         cg.ardl_code(ds, unit, y, xs, maxlag, maxorder, ic, trend, case, fixed),
@@ -90,6 +100,20 @@ if saved:
                "used after lags")
     ui.interpretation(interp.ardl(out, y, ds.labels))
     ui.rq_answer("ardl", out, y, ds)
+    integ, ranking = st.session_state.get("ardl_extra", (None, None))
+    if integ is not None and len(integ):
+        bad = integ.loc[integ["OK for ARDL?"] != "Yes", "Variable"].map(lab).tolist()
+        with st.expander("0. Pre-test: no variable may be I(2)" + (" ⚠️" if bad else " ✓"),
+                         expanded=bool(bad)):
+            st.dataframe(ui.fmt_table(integ.assign(Variable=integ["Variable"].map(lab)), 4),
+                         hide_index=True, width="stretch")
+            if bad:
+                st.warning("The bounds test assumes every variable is I(0) or I(1). These may be "
+                           "I(2), so the bounds test is not valid for them: " + ", ".join(bad)
+                           + ". Use their growth rates or differences instead.")
+            else:
+                st.caption("Augmented Dickey-Fuller tests (5%): every variable is I(0) or I(1), "
+                           "as the bounds test requires.")
 
     # Bounds test
     b = out.bounds
@@ -111,7 +135,8 @@ if saved:
                    "(PSS 2001 cases). For small samples, they are approximate.")
 
     st.markdown("#### 2. Long-run coefficients")
-    ui.show_coefs(out.long_run, ds.labels)
+    ui.results("ardl", out, [{"depvar": y, "part": "long"}], ds.labels, detailed=out.long_run,
+               key="ardl_long")
     st.caption("Long-run effect of each x on y, θ = −β/φ from the error-correction form, "
                "with delta-method standard errors. Interpret only if the bounds test finds "
                "cointegration.")
@@ -130,7 +155,13 @@ if saved:
         st.caption("A valid error-correction term is negative (between −2 and 0) and significant.")
 
     st.markdown("#### 4. ARDL coefficients (short run)")
-    ui.show_coefs(out.table, ds.labels)
+    ui.results("ardl", out, [{"depvar": y, "part": "short"}], ds.labels, key="ardl_short")
+    if ranking is not None and len(ranking):
+        with st.expander("Lag selection: the best-ranked models"):
+            st.dataframe(ui.fmt_table(ranking, 3), hide_index=True, width="stretch")
+            st.caption("Lower is better. Models within about 2 points of the best fit almost as "
+                       "well; if their long-run results differ, report that as a robustness check. "
+                       "'–' means the variable is left out.")
 
     st.markdown("#### 5. Diagnostics")
     st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
@@ -147,6 +178,23 @@ if saved:
         inside = ((cs["CUSUM"] <= cs["upper"]) & (cs["CUSUM"] >= cs["lower"])).all()
         st.caption("Coefficients look stable: the CUSUM stays inside the 5% bounds." if inside else
                    "The CUSUM leaves the 5% bounds: the coefficients may not be stable over the sample.")
+    except Exception:
+        pass
+    try:
+        cq = models.cusumsq(out.ardl)
+        x = [times[int(r)] if int(r) < len(times) else r for r in cq["row"]]
+        fig = go.Figure()
+        fig.add_scatter(x=x, y=cq["CUSUMSQ"], name="CUSUM of squares",
+                        line=dict(color="#1f4e8c", width=2))
+        fig.add_scatter(x=x, y=cq["upper"], name="5% bounds", line=dict(color="#c0392b", dash="dash"))
+        fig.add_scatter(x=x, y=cq["lower"], showlegend=False, line=dict(color="#c0392b", dash="dash"))
+        fig.update_layout(template=ui.TEMPLATE, height=320, title="CUSUM of squares (variance stability)",
+                          margin=dict(t=40))
+        st.plotly_chart(fig, width="stretch")
+        inside = ((cq["CUSUMSQ"] <= cq["upper"]) & (cq["CUSUMSQ"] >= cq["lower"])).all()
+        st.caption("The error variance looks stable." if inside else
+                   "The CUSUM of squares leaves the bounds: the error variance (or the coefficients) "
+                   "may have shifted, for example after a crisis or a policy change.")
     except Exception:
         pass
 

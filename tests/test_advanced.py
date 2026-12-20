@@ -41,7 +41,9 @@ def test_iv_fixes_endogeneity(iv_data):
     assert tests.loc["Wu-Hausman (endogeneity)", "p-value"] < 0.01
     assert tests.loc["Sargan (overidentification)", "p-value"] > 0.05
     clustered = adv.iv2sls(iv_data, "y", ["x"], ["z1"], ["w"], "clustered", "g")
-    assert clustered.tests.shape[0] == 1                       # just identified: no overid test
+    names = set(clustered.tests["Test"])
+    assert not any("overid" in t for t in names)                # just identified: no overid test
+    assert "Anderson-Rubin (weak-IV robust)" in names
 
 
 def test_iv_order_condition(iv_data):

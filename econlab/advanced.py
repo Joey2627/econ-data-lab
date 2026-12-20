@@ -28,6 +28,11 @@ def _test_row(name, stat, p, null, df=None):
 
 IV_COV = {"robust": "Robust (heteroskedasticity)", "unadjusted": "Classical",
           "clustered": "Clustered by entity", "kernel": "HAC (Newey-West)"}
+IV_ESTIMATORS = {
+    "2sls": "2SLS (two-stage least squares)",
+    "liml": "LIML (less biased with weak or many instruments)",
+    "gmm": "Efficient GMM (heteroskedasticity-efficient, overidentified models)",
+}
 
 
 @dataclass
@@ -40,13 +45,16 @@ class IVOutput:
     tests: pd.DataFrame
     stats: pd.DataFrame
     nobs: int
+    first_coefs: pd.DataFrame = field(default_factory=pd.DataFrame)
+    estimator: str = "2sls"
 
 
 def iv2sls(df: pd.DataFrame, y: str, endog: list[str], instruments: list[str],
            exog: list[str] | None = None, cov: str = "robust",
-           groups: str | None = None) -> IVOutput:
-    """Two-stage least squares. Needs at least as many instruments as endogenous regressors."""
-    from linearmodels.iv import IV2SLS
+           groups: str | None = None, estimator: str = "2sls") -> IVOutput:
+    """IV regression by 2SLS, LIML or efficient GMM. Needs at least as many instruments
+    as endogenous regressors."""
+    from linearmodels.iv import IV2SLS, IVGMM, IVLIML
 
     exog = exog or []
     if not endog:
@@ -70,8 +78,14 @@ def iv2sls(df: pd.DataFrame, y: str, endog: list[str], instruments: list[str],
         kw["clusters"] = pd.Series(pd.factorize(d[groups])[0], index=d.index)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        res = IV2SLS(d[y].astype(float), X, d[endog].astype(float),
-                     d[instruments].astype(float)).fit(**kw)
+        est = {"2sls": IV2SLS, "liml": IVLIML, "gmm": IVGMM}[estimator]
+        gkw = {}
+        if estimator == "gmm":
+            gkw = {"weight_type": {"clustered": "clustered", "kernel": "kernel"}.get(cov, "robust")}
+            if cov == "clustered":
+                gkw["clusters"] = kw["clusters"]
+        res = est(d[y].astype(float), X, d[endog].astype(float),
+                  d[instruments].astype(float), **gkw).fit(**kw)
         ols = IV2SLS(d[y].astype(float), pd.concat([X, d[endog].astype(float)], axis=1),
                      None, None).fit(**kw)
 
@@ -83,15 +97,34 @@ def iv2sls(df: pd.DataFrame, y: str, endog: list[str], instruments: list[str],
 
     tests = []
     try:
-        wh = res.wu_hausman()
-        tests.append(_test_row("Wu-Hausman (endogeneity)", wh.stat, wh.pval,
+        wh = res.wu_hausman() if estimator != "gmm" else res.c_stat()
+        tests.append(_test_row("Wu-Hausman (endogeneity)" if estimator != "gmm" else
+                               "C statistic (endogeneity, GMM)", wh.stat, wh.pval,
                                "the regressors are exogenous (OLS is consistent)", wh.df))
+    except Exception:
+        pass
+    try:  # weak-instrument-robust test (Anderson-Rubin): reduced form y on Z and controls
+        Z = pd.concat([X, d[instruments].astype(float)], axis=1)
+        rf = sm.OLS(d[y].astype(float), Z)
+        if cov == "clustered":
+            rf = rf.fit(cov_type="cluster", cov_kwds={"groups": kw["clusters"].values})
+        elif cov == "kernel":
+            rf = rf.fit(cov_type="HAC", cov_kwds={"maxlags": int(np.floor(4 * (len(d) / 100) ** (2 / 9)))})
+        else:
+            rf = rf.fit(cov_type="HC1" if cov != "unadjusted" else "nonrobust")
+        w = rf.wald_test(" = 0, ".join(instruments) + " = 0", scalar=True, use_f=True)
+        tests.append(_test_row("Anderson-Rubin (weak-IV robust)", float(w.statistic), float(w.pvalue),
+                               "the endogenous regressors have no effect on y",
+                               f"F({len(instruments)}, {int(w.df_denom)})"))
     except Exception:
         pass
     if len(instruments) > len(endog):
         for name, fn in (("Sargan (overidentification)", "sargan"),
-                         ("Wooldridge score (robust overid.)", "wooldridge_overid")):
+                         ("Wooldridge score (robust overid.)", "wooldridge_overid"),
+                         ("Hansen J (GMM overidentification)", "j_stat")):
             try:
+                if not hasattr(res, fn):
+                    continue
                 t = getattr(res, fn)
                 tests.append(_test_row(name, t.stat, t.pval, "all instruments are valid", t.df))
             except Exception:
@@ -99,11 +132,20 @@ def iv2sls(df: pd.DataFrame, y: str, endog: list[str], instruments: list[str],
     s = {"Observations": int(res.nobs), "R-squared": res.rsquared,
          "Adjusted R-squared": res.rsquared_adj, "Wald F statistic": res.f_statistic.stat,
          "Prob (Wald)": res.f_statistic.pval}
+    if estimator == "liml":
+        s["Kappa (LIML)"] = float(res.kappa)
+    # First-stage regressions: the instruments' coefficients for each endogenous regressor.
+    fcols = {}
+    for name, r in res.first_stage.individual.items():
+        keep = [v for v in r.params.index if v in instruments]
+        fcols[name] = coef_table(r.params[keep], r.std_errors[keep], r.tstats[keep],
+                                 r.pvalues[keep], r.conf_int().loc[keep], "z")
+    first = pd.concat(fcols, names=["Endogenous regressor", "Instrument"]) if fcols else pd.DataFrame()
     return IVOutput(
         res, ols,
         coef_table(res.params, res.std_errors, res.tstats, res.pvalues, res.conf_int(), "z"),
         coef_table(ols.params, ols.std_errors, ols.tstats, ols.pvalues, ols.conf_int(), "z"),
-        fs, pd.DataFrame(tests), pd.DataFrame({"Value": s}), int(res.nobs))
+        fs, pd.DataFrame(tests), pd.DataFrame({"Value": s}), int(res.nobs), first, estimator)
 
 
 # --- Quantile regression ---------------------------------------------------------------
@@ -311,6 +353,9 @@ class VAROutput:
     stable: bool
     diagnostics: pd.DataFrame
     data: pd.DataFrame = field(repr=False)
+    roots: pd.DataFrame = field(default_factory=pd.DataFrame)
+    forecast: pd.DataFrame = field(default_factory=pd.DataFrame)   # step, variable, mean, low, high
+    block: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def var_model(d: pd.DataFrame, cols: list[str], maxlags: int = 4, ic: str = "aic",
@@ -372,8 +417,45 @@ def var_model(d: pd.DataFrame, cols: list[str], maxlags: int = 4, ic: str = "aic
                      "Reject H0 at 5%?": "Yes" if nt.pvalue < 0.05 else "No"})
     except Exception:
         pass
+    # Stability: moduli of the companion-matrix eigenvalues (all < 1 means stable).
+    eig = np.linalg.eigvals(_companion(res.coefs))
+    roots = pd.DataFrame({"Real": eig.real, "Imaginary": eig.imag, "Modulus": np.abs(eig)}
+                         ).sort_values("Modulus", ascending=False).reset_index(drop=True)
+    roots["Inside unit circle?"] = np.where(roots["Modulus"] < 1, "Yes", "No")
+    # Forecasts with 95% intervals.
+    fc_rows = []
+    try:
+        mean, low, high = res.forecast_interval(data.values[-p:], steps, alpha=0.05)
+        for h in range(steps):
+            for j, c in enumerate(cols):
+                fc_rows.append({"step": h + 1, "variable": c, "mean": mean[h, j],
+                                "low": low[h, j], "high": high[h, j]})
+    except Exception:
+        pass
+    # Block exogeneity: do all the other variables jointly Granger-cause each one?
+    brows = []
+    for c in cols:
+        others = [o for o in cols if o != c]
+        try:
+            t = res.test_causality(c, others, kind="wald")
+            brows.append({"Equation": c, "Excluded": "all other variables",
+                          "χ² statistic": float(t.test_statistic), "df": int(t.df),
+                          "p-value": float(t.pvalue), "": stars(t.pvalue)})
+        except Exception:
+            pass
     return VAROutput(res, p, table, granger, pd.DataFrame(irows), pd.DataFrame(frows),
-                     bool(res.is_stable()), pd.DataFrame(diag), data)
+                     bool(res.is_stable()), pd.DataFrame(diag), data, roots,
+                     pd.DataFrame(fc_rows), pd.DataFrame(brows))
+
+
+def _companion(coefs: np.ndarray) -> np.ndarray:
+    """Companion matrix of a VAR(p) from its (p, k, k) coefficient array."""
+    p, k, _ = coefs.shape
+    top = np.hstack(list(coefs))
+    if p == 1:
+        return top
+    bottom = np.hstack([np.eye(k * (p - 1)), np.zeros((k * (p - 1), k))])
+    return np.vstack([top, bottom])
 
 
 def johansen(d: pd.DataFrame, cols: list[str], det_order: int = 0, k_ar_diff: int = 1):

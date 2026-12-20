@@ -1,4 +1,5 @@
-"""Refresh the stored World Bank data: snapshot, country list, indicator catalog.
+"""Refresh the stored data: World Bank snapshot, country list and indicator catalog
+(with definitions), and the IMF DataMapper indicator and country lists.
 
     python scripts/refresh_data.py                 # downloads the WDI bulk file (~300 MB)
     python scripts/refresh_data.py path/to/WDI_CSV.zip
@@ -17,13 +18,16 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from econlab import imf  # noqa: E402
 from econlab import worldbank as wb  # noqa: E402
 
 
 def lists(failures: list):
     for name, download, path in (("countries", wb.download_countries, wb.COUNTRIES_FILE),
                                  ("indicator catalog", wb.download_indicator_catalog,
-                                  wb.CATALOG_FILE)):
+                                  wb.CATALOG_FILE),
+                                 ("IMF indicators", imf.download_indicators, imf.INDICATORS_FILE),
+                                 ("IMF countries", imf.download_countries, imf.COUNTRIES_FILE)):
         try:
             download().to_csv(path, index=False)
             print(f"{name}: saved {path.name}")

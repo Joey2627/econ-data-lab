@@ -1,3 +1,4 @@
+import pandas as pd
 import streamlit as st
 
 from econlab import credibility as cred
@@ -31,10 +32,13 @@ with st.container(border=True):
         lo, hi = int(ds.df[ds.time].min()), int(ds.df[ds.time].max())
         if lo < hi:
             yrs = c2.slider("Periods", lo, hi, (lo, hi), key="pn_years")
-    c1, c2, c3 = st.columns(3)
+    c1, c2, c3, c4 = st.columns(4)
     run = c1.button("Estimate", type="primary", disabled=not xs, width="stretch")
-    run_h = c2.button("Hausman test (FE vs RE)", disabled=not xs, width="stretch")
-    run_c = c3.button("Compare pooled / FE / RE / two-way", disabled=not xs, width="stretch")
+    run_t = c2.button("Which model? (tests)", disabled=not xs, width="stretch",
+                      help="Hausman, Breusch-Pagan LM, poolability, Pesaran CD and Wooldridge "
+                           "tests, with a recommendation.")
+    run_h = c3.button("Hausman test (FE vs RE)", disabled=not xs, width="stretch")
+    run_c = c4.button("Compare pooled / FE / RE / two-way", disabled=not xs, width="stretch")
 
 
 def sample():
@@ -60,9 +64,18 @@ try:
                         out=st.session_state["pn_out"][1])
     if run_h:
         st.session_state["pn_out"] = ("hausman", models.hausman(sample(), ds.entity, ds.time, y, xs))
+    if run_t:
+        d = sample()
+        tests = models.panel_tests(d, ds.entity, ds.time, y, xs)
+        h = models.hausman(d, ds.entity, ds.time, y, xs)
+        fe = models.panel(d, ds.entity, ds.time, y, xs, "fe", "unadjusted")
+        st.session_state["pn_out"] = ("tests", tests, h,
+                                      fe.stats["Value"].get("Prob (poolability F)"))
     if run_c:
-        st.session_state["pn_out"] = ("compare", models.compare_panel(
-            sample(), ds.entity, ds.time, y, xs, ["pooled", "fe", "re", "twfe"], cov), cov)
+        d = sample()
+        outs = {m: models.panel(d, ds.entity, ds.time, y, xs, m, cov)
+                for m in ["pooled", "fe", "re", "twfe"]}
+        st.session_state["pn_out"] = ("compare", outs, cov, y)
 except Exception as err:
     st.error(str(err))
     st.session_state.pop("pn_out", None)
@@ -78,7 +91,8 @@ if saved and saved[0] == "fit":
     py, pxs, pdata = st.session_state.get("pn_spec", (y, xs, None))
     ui.interpretation(interp.panel(out, m, py, ds.labels, ds.entity or "unit"))
     ui.rq_answer("panel", out, py, ds)
-    ui.show_coefs(out.table, ds.labels)
+    ui.results("panel", out, [{"depvar": py, "model": m, "entity": ds.entity, "time": ds.time,
+                               "se_note": models.PANEL_COV[c]}], ds.labels)
     if m in ("fe", "twfe", "te") and "const" in out.table.index:
         st.caption("The constant is the average of the fixed effects (as in Stata's xtreg, fe).")
     with st.expander("All model statistics"):
@@ -111,14 +125,39 @@ elif saved and saved[0] == "hausman":
                "covariance matrices, as in the textbook test.")
     ui.downloads("hausman", {"Comparison": h["comparison"]})
 
+elif saved and saved[0] == "tests":
+    _, tests, h, pool_p = saved
+    st.subheader("Which panel model?")
+    rows = [{"Test": "F test: all unit effects = 0 (poolability)", "Statistic": float("nan"),
+             "p-value": pool_p, "Reject H0 at 5%?": "Yes" if pool_p is not None and pool_p < 0.05
+             else "No", "Null hypothesis": "no unit effects (pooled OLS is fine)",
+             "If rejected": "Units differ permanently: use fixed effects (or RE if Hausman allows)."},
+            {"Test": "Hausman (FE vs RE)", "Statistic": h["statistic"], "p-value": h["p-value"],
+             "Reject H0 at 5%?": "Yes" if h["p-value"] < 0.05 else "No",
+             "Null hypothesis": "unit effects uncorrelated with the regressors (RE consistent)",
+             "If rejected": "Use fixed effects: random effects is inconsistent."}]
+    allt = pd.concat([pd.DataFrame(rows), tests], ignore_index=True)
+    st.dataframe(ui.fmt_table(allt, 4), hide_index=True, width="stretch",
+                 column_config={"If rejected": st.column_config.TextColumn(width="large")})
+    rej = dict(zip(allt["Test"].str.split(" ").str[0], allt["Reject H0 at 5%?"] == "Yes"))
+    effects = rej.get("Breusch-Pagan") or (pool_p is not None and pool_p < 0.05)
+    model_rec = ("fixed effects" if rej.get("Hausman") else "random effects") if effects \
+        else "pooled OLS"
+    se_rec = ("Driscoll-Kraay (robust to common shocks and serial correlation)" if rej.get("Pesaran")
+              else "clustered by unit" if rej.get("Wooldridge") or effects else "robust")
+    ui.verdict(f"Suggested specification: <b>{model_rec}</b> with <b>{se_rec}</b> standard errors. "
+               "Tests guide the choice, but economic reasoning comes first: fixed effects remain "
+               "the safer default when unit traits plausibly affect both y and x.")
+    ui.downloads("panel_tests", {"Tests": allt.set_index("Test")})
+
 elif saved and saved[0] == "compare":
-    table, c = saved[1], saved[2]
+    from econlab.publish import column_from
+    outs, c, cy = saved[1], saved[2], saved[3]
     st.subheader("Model comparison")
-    st.caption(f"Standard errors in parentheses ({models.PANEL_COV[c]}). "
-               "\\*\\*\\* p<0.01, \\*\\* p<0.05, \\* p<0.1")
-    shown = table.copy()
-    shown.index = [ds.labels.get(i, i) for i in shown.index]
-    st.dataframe(shown, width="stretch")
-    ui.downloads("panel_compare", {"Comparison": table})
+    cols = [column_from("panel", o, ds.labels, depvar=cy, model=m, entity=ds.entity,
+                        time=ds.time, se_note=models.PANEL_COV[c]) for m, o in outs.items()]
+    ui.standard_table(cols, "panel_compare", labels=ds.labels)
+    st.caption("If the coefficients move a lot between pooled OLS and fixed effects, permanent "
+               "differences between units were biasing the pooled estimate.")
 
 ui.footer()

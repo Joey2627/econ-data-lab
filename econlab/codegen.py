@@ -67,11 +67,32 @@ def step(fn, args: tuple = (), kw: dict | None = None) -> str:
 
 # --- data ------------------------------------------------------------------------------
 
-def wdi_fetch(countries, indicators, start, end) -> str:
-    return ("from econlab import worldbank\n"
-            f"long = {call('worldbank.fetch_wdi', list(countries), list(indicators), int(start), int(end))}\n"
-            "wide, labels = worldbank.to_wide(long)\n"
-            "raw = wide")
+def wdi_fetch(countries, indicators, start, end, groups: bool = False, target: str = "raw") -> str:
+    lines = ["from econlab import worldbank",
+             f"long = {call('worldbank.fetch_wdi', list(countries), list(indicators), int(start), int(end))}",
+             f"{target}, {'labels' if target == 'raw' else 'new_labels'} = worldbank.to_wide(long)"]
+    if groups:
+        lines.append(f'{target} = {target}.merge(worldbank.country_info(), on="iso3", how="left")')
+    return "\n".join(lines)
+
+
+def imf_fetch(codes, countries, start, end, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import imf\n"
+            f"{target}, {lab}, _, _ = {call('imf.fetch', list(codes), list(countries), int(start), int(end))}")
+
+
+def fred_fetch(codes, start, end, freq, how, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import fred   # set FRED_API_KEY for the official API\n"
+            f"{target}, {lab}, _, _ = {call('fred.fetch', list(codes), start, end, freq, how)}")
+
+
+def merge_step(fetch_new: str, time: str, entity: str | None, how: str, source: str) -> str:
+    """Code for adding downloaded data to the current dataset."""
+    return (fetch_new + "\n"
+            + f"ds, msg = {call('merge_data', Raw('ds'), Raw('new'), time, entity, Raw('new_labels'), how=how, source=source)}\n"
+            "print(msg)")
 
 
 def transform_step(col: str, kind: str, k: int = 1) -> str:
@@ -123,10 +144,11 @@ def panel_code(ds, y, xs, model, cov, units=None, years=None) -> str:
     return "\n".join(lines)
 
 
-def iv_code(ds, y, endog, instr, exog, cov, sample="All") -> str:
+def iv_code(ds, y, endog, instr, exog, cov, sample="All", estimator="2sls") -> str:
     lines = _filter(ds.entity, ds.time, one_unit=None if sample == "All" else sample)
+    extra = {} if estimator == "2sls" else {"estimator": estimator}
     lines.append(f"{OUT} = " + call("advanced.iv2sls", Raw("d"), y, list(endog), list(instr),
-                                    list(exog), cov, ds.entity))
+                                    list(exog), cov, ds.entity, **extra))
     return "\n".join(lines)
 
 
@@ -224,7 +246,7 @@ def script(ds, models_run: dict, pins: list[dict], table_spec: dict | None = Non
         "import pandas as pd",
         "",
         "from econlab import advanced, cleaning, figures, models, publish",
-        "from econlab.data import Dataset, gaps, longest_run, prepare, transform",
+        "from econlab.data import Dataset, gaps, longest_run, merge_data, prepare, transform",
         "",
         "HERE = Path(__file__).resolve().parent",
         'OUT = HERE / "output"',

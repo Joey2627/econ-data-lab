@@ -388,6 +388,10 @@ def set_dataset(ds: Dataset, step: str | None = None, origin: dict | None = None
     import dataclasses
     import uuid
     prev = get_dataset()
+    if prev is not None and origin is None and not keep:
+        # Keep data-dictionary entries for columns that survive (and a renamed time/unit column).
+        carried = {c: m for c, m in prev.meta.items() if c in ds.df.columns}
+        ds = dataclasses.replace(ds, meta={**carried, **ds.meta}) if ds is not prev else ds
     if origin is not None:
         ds.origin = {**origin, "raw": ds.df.copy(), "id": uuid.uuid4().hex}
         ds.steps = []
@@ -462,8 +466,69 @@ def fmt_table(t: pd.DataFrame, digits: int = 4):
     return t
 
 
+def standard_coefs(t: pd.DataFrame) -> pd.DataFrame:
+    """Every coefficient table in the same layout: Coefficient, Std. error, t or z,
+    p-value, 95% confidence interval, stars (CIs filled in from the s.e. if missing)."""
+    from econlab.models import stars
+    t = t.copy()
+    stat = next((c for c in ("t", "z") if c in t.columns), None)
+    if stat is None:
+        stat = "t"
+        t[stat] = t["Coefficient"] / t["Std. error"]
+    if "CI low (95%)" not in t.columns:
+        t["CI low (95%)"] = t["Coefficient"] - 1.96 * t["Std. error"]
+        t["CI high (95%)"] = t["Coefficient"] + 1.96 * t["Std. error"]
+    t[""] = [stars(p) for p in t["p-value"]]
+    return t[["Coefficient", "Std. error", stat, "p-value", "CI low (95%)", "CI high (95%)", ""]]
+
+
+def standard_table(columns: list, key: str, title: str = "", labels: dict | None = None):
+    """The result as a journal-style table (coefficients with stars, standard errors in
+    parentheses, N and fit below), the same on every model page, with exports."""
+    from econlab import publish as pb
+    if not columns:
+        return
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    second = c1.radio("Below each coefficient", list(pb.SECOND)[:3], horizontal=True,
+                      format_func={"se": "Standard error", "t": "t-statistic",
+                                   "ci": "95% confidence interval"}.get, key=f"std_second_{key}")
+    digits = c2.number_input("Decimals", 1, 6, 3, key=f"std_dig_{key}")
+    table = pb.regression_table(columns, labels or {}, second=second, digits=int(digits), title=title)
+    with st.container(border=True):
+        st.html(pb.to_html(table, font="Inter, 'Segoe UI', sans-serif"))
+    d1, d2, d3, d4 = st.columns(4)
+    d1.download_button("⬇ LaTeX", pb.to_latex(table).encode("utf-8"), f"{key}_table.tex",
+                       "text/plain", key=f"std_tex_{key}", width="stretch")
+    d2.download_button("⬇ Word", pb.to_docx(table), f"{key}_table.docx",
+                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                       key=f"std_docx_{key}", width="stretch")
+    d3.download_button("⬇ HTML", pb.to_html(table).encode("utf-8"), f"{key}_table.html",
+                       "text/html", key=f"std_html_{key}", width="stretch")
+    d4.download_button("⬇ CSV", pb.to_csv(table), f"{key}_table.csv", "text/csv",
+                       key=f"std_csv_{key}", width="stretch")
+
+
+def results(kind: str, out, col_kwargs: list[dict], labels: dict, detailed: pd.DataFrame | None = None,
+            key: str | None = None, title: str = ""):
+    """Standard table and detailed coefficients, as two tabs."""
+    from econlab.publish import column_from
+    key = key or kind
+    t1, t2 = st.tabs([":material/table: Standard table", ":material/list: Detailed coefficients"])
+    with t1:
+        try:
+            cols = [column_from(kind, out, labels, **kw) for kw in col_kwargs]
+        except Exception as err:
+            st.caption(f"The standard table is not available for this result ({err}).")
+        else:
+            standard_table(cols, key, title, labels)
+    with t2:
+        show_coefs(detailed if detailed is not None else out.table, labels)
+
+
 def show_coefs(t: pd.DataFrame, labels: dict | None = None, key: str = "coefs"):
     labels = labels or {}
+    if {"Coefficient", "Std. error", "p-value"} <= set(t.columns):
+        t = standard_coefs(t)
     shown = t.rename(index=lambda i: labels.get(i, i))
     st.dataframe(fmt_table(shown), width="stretch")
     st.caption("Significance: \\*\\*\\* p<0.01, \\*\\* p<0.05, \\* p<0.1")
@@ -506,10 +571,10 @@ def downloads(name: str, tables: dict[str, pd.DataFrame], text: str | None = Non
 def footer():
     st.markdown("""
 <div class="el-footer">
-  <div><b>EconLab</b>Economic data and econometrics in the browser: World Bank indicators,
-  your own files, and the models economists use every day.</div>
-  <div><b>Data</b>World Bank, World Development Indicators (CC BY 4.0).<br>
-  Uploaded files stay in your session and are never stored.</div>
+  <div><b>EconLab</b>Economic data and econometrics in the browser: World Bank, IMF and FRED
+  data, your own files, and the models economists use every day.</div>
+  <div><b>Data</b>World Bank (World Development Indicators, CC BY 4.0), IMF DataMapper and
+  FRED (St. Louis Fed).<br>Uploaded files stay in your session and are never stored.</div>
   <div><b>Built with</b><a href="https://www.statsmodels.org" target="_blank">statsmodels</a> ·
   <a href="https://bashtage.github.io/linearmodels/" target="_blank">linearmodels</a> ·
   <a href="https://streamlit.io" target="_blank">Streamlit</a><br>

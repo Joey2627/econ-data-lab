@@ -60,13 +60,19 @@ if saved:
     ui.interpretation(interp.quantile(out, y, xs, ds.labels))
     ui.rq_answer("quantile", out, y, ds)
 
-    tabs = st.tabs([f"q = {q:g}" for q in out.tables] + ["OLS"])
-    for tab, (q, t) in zip(tabs, out.tables.items()):
-        with tab:
-            ui.show_coefs(t, ds.labels)
-            st.caption(f"Pseudo R² = {out.pseudo_r2[q]:.4f}")
-    with tabs[-1]:
-        ui.show_coefs(out.ols, ds.labels)
+    from econlab.publish import Column, _coefs, column_from
+    qcols = [column_from("quantile", out, ds.labels, depvar=y, q=q) for q in out.tables]
+    qcols.append(Column("OLS (mean)", ds.labels.get(y, y), _coefs(out.ols), {},
+                        {"Observations": out.nobs}, "", "ols"))
+    ui.standard_table(qcols, "quantile", labels=ds.labels)
+    with st.expander("Detailed coefficients by quantile"):
+        tabs = st.tabs([f"q = {q:g}" for q in out.tables] + ["OLS"])
+        for tab, (q, t) in zip(tabs, out.tables.items()):
+            with tab:
+                ui.show_coefs(t, ds.labels)
+                st.caption(f"Pseudo R² = {out.pseudo_r2[q]:.4f}")
+        with tabs[-1]:
+            ui.show_coefs(out.ols, ds.labels)
     ui.credibility("quantile", f"Quantile regression: {ds.label(y)}", cred.quantile(out))
     ui.pin_button("quantile", out, [{"depvar": y, "q": q} for q in out.tables])
     ui.downloads("quantile", {"Coefficients by quantile": w.set_index(["quantile", "variable"])})

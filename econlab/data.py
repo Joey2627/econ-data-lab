@@ -26,6 +26,9 @@ class Dataset:
     # step applied since, as code. Filled in by the app; ignored when comparing.
     origin: dict | None = field(default=None, repr=False, compare=False)
     steps: list = field(default_factory=list, repr=False, compare=False)
+    # Data dictionary: {column: {"description", "unit", "source", "notes"}}. Columns
+    # without an entry fall back to their label. Carried over when the data change.
+    meta: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def is_panel(self) -> bool:
@@ -60,17 +63,71 @@ class Dataset:
 
 # --- Reading and writing files ----------------------------------------------
 
-def read_table(name: str, raw: bytes) -> pd.DataFrame:
+def read_table(name: str, raw: bytes, sheet: str | int | None = None) -> pd.DataFrame:
     """Read an uploaded CSV, Excel or Stata file."""
+    return read_upload(name, raw, sheet)[0]
+
+
+UPLOAD_TYPES = ["csv", "txt", "tsv", "xlsx", "xlsm", "dta"]
+ENCODINGS = ("utf-8-sig", "cp1252", "latin-1")
+
+
+def excel_sheets(raw: bytes) -> list[str]:
+    """Sheet names of an Excel workbook, in order."""
+    with pd.ExcelFile(io.BytesIO(raw)) as xl:
+        return [str(s) for s in xl.sheet_names]
+
+
+def _read_csv(raw: bytes) -> pd.DataFrame:
+    """CSV or tab-separated text: sniffs the separator and tries common encodings."""
+    last = None
+    for enc in ENCODINGS:
+        try:
+            return pd.read_csv(io.BytesIO(raw), sep=None, engine="python", encoding=enc)
+        except UnicodeDecodeError as err:
+            last = err
+    raise ValueError(f"Could not read the text encoding of the file ({last}).")
+
+
+def read_upload(name: str, raw: bytes, sheet: str | int | None = None
+                ) -> tuple[pd.DataFrame, dict[str, str], dict[str, dict]]:
+    """Read an uploaded file. Returns (table, labels, dictionary entries).
+
+    Stata files keep their variable labels (as labels) and value labels (applied to the
+    data, and listed in the dictionary). Excel files can name a sheet (default: the first).
+    """
     ext = name.lower().rsplit(".", 1)[-1]
-    buf = io.BytesIO(raw)
-    if ext in ("csv", "txt"):
-        return pd.read_csv(buf, sep=None, engine="python")  # sniffs , ; or tab
-    if ext in ("xlsx", "xlsm"):
-        return pd.read_excel(buf)
-    if ext == "dta":
-        return pd.read_stata(buf)
-    raise ValueError(f"Unsupported file type .{ext}: use CSV, Excel (.xlsx) or Stata (.dta).")
+    labels: dict[str, str] = {}
+    meta: dict[str, dict] = {}
+    if ext in ("csv", "txt", "tsv"):
+        df = _read_csv(raw)
+    elif ext in ("xlsx", "xlsm"):
+        df = pd.read_excel(io.BytesIO(raw), sheet_name=0 if sheet is None else sheet)
+    elif ext == "dta":
+        with pd.read_stata(io.BytesIO(raw), iterator=True) as rdr:
+            var_labels = rdr.variable_labels()
+            df = rdr.read()   # value labels become categories
+        for c in df.columns:
+            if var_labels.get(c):
+                labels[str(c)] = str(var_labels[c])
+            if isinstance(df[c].dtype, pd.CategoricalDtype):
+                cats = [str(v) for v in df[c].cat.categories]
+                meta[str(c)] = {"notes": "Value labels: " + "; ".join(cats[:30])
+                                + (" …" if len(cats) > 30 else "")}
+    else:
+        raise ValueError(f"Unsupported file type .{ext}: use CSV, Excel (.xlsx) or Stata (.dta).")
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.dropna(how="all").dropna(axis=1, how="all")
+    unnamed = [c for c in df.columns if c.startswith("Unnamed:")]
+    if unnamed and len(unnamed) < len(df.columns):
+        df = df.rename(columns={c: f"col{i + 1}" for i, c in enumerate(df.columns)
+                                if c.startswith("Unnamed:")})
+    if df.empty:
+        raise ValueError("The file has no data rows.")
+    if df.columns.duplicated().any():
+        dup = sorted(set(df.columns[df.columns.duplicated()]))
+        raise ValueError("Some column names appear twice: " + ", ".join(dup))
+    return df.reset_index(drop=True), labels, meta
 
 
 def prepare(df: pd.DataFrame, time: str | None, entity: str | None) -> pd.DataFrame:
@@ -113,6 +170,66 @@ def to_long(ds: Dataset) -> pd.DataFrame:
     long.insert(long.columns.get_loc("variable") + 1, "variable_name",
                 long["variable"].map(lambda c: ds.labels.get(c, c)))
     return long
+
+
+# --- Combining sources ------------------------------------------------------------
+
+def merge_data(ds: Dataset, new: pd.DataFrame, time: str | None, entity: str | None = None,
+               labels: dict | None = None, meta: dict | None = None, how: str = "left",
+               source: str = "") -> tuple[Dataset, str]:
+    """Add the columns of `new` to the current data, matched by period (and unit).
+
+    Units are matched by ISO3 code when both tables have an `iso3` column (World Bank,
+    IMF), else by the unit column. A table without units (e.g. US series from FRED)
+    is matched by period only, so every unit gets the same value: useful for global
+    variables such as oil prices or US interest rates.
+    how: "left" keeps the current rows; "outer" also adds periods/units only in `new`.
+    """
+    labels, meta = dict(labels or {}), dict(meta or {})
+    if not (ds.time and time):
+        raise ValueError("Both tables need a time column to be combined.")
+    left, right = ds.df.copy(), new.copy()
+    lt, rt = left[ds.time], right[time]
+    if pd.api.types.is_datetime64_any_dtype(lt) != pd.api.types.is_datetime64_any_dtype(rt):
+        if pd.api.types.is_datetime64_any_dtype(rt) and pd.api.types.is_integer_dtype(lt):
+            right[time] = rt.dt.year
+            if right.duplicated([c for c in (time, entity) if c]).any():
+                raise ValueError("The new data have several values per year: download them as "
+                                 "annual data first.")
+        else:
+            raise ValueError("The periods do not match (years in one table, dates in the other). "
+                             "Download the new data at the same frequency as your data.")
+    right = right.rename(columns={time: ds.time})
+    if "iso3" in left.columns and "iso3" in right.columns:
+        keys = ["iso3", ds.time]
+    elif entity and ds.entity:
+        right = right.rename(columns={entity: ds.entity})
+        keys = [ds.entity, ds.time]
+    else:
+        keys = [ds.time]
+    extra_ids = [c for c in dict.fromkeys((entity, "country", "iso3"))
+                 if c and c in right.columns and c not in keys]
+    values = [c for c in right.columns if c not in keys and c not in extra_ids]
+    clash = [c for c in values if c in left.columns]
+    values = [c for c in values if c not in clash]
+    if not values:
+        raise ValueError("Nothing new to add: every column is already in your data.")
+    if right.duplicated(keys).any():
+        raise ValueError("The new data have more than one row per " + " and ".join(keys) + ".")
+    ids_right = [c for c in extra_ids if c in left.columns]
+    out = left.merge(right[keys + ids_right + values], on=keys, how=how,
+                     suffixes=("", "__new"))
+    for c in ids_right:  # fill names (e.g. country) on rows that came only from `new`
+        out[c] = out[c].fillna(out.pop(f"{c}__new"))
+    sort = [c for c in (ds.entity, ds.time) if c and c in out.columns]
+    out = out.sort_values(sort).reset_index(drop=True)
+    matched = int(out[values].notna().any(axis=1).sum())
+    new_ds = Dataset(out, ds.time, ds.entity, {**ds.labels, **{c: labels.get(c, c) for c in values}},
+                     ds.source + (f" + {source}" if source else ""),
+                     meta={**ds.meta, **{c: meta[c] for c in values if c in meta}})
+    msg = (f"Added {len(values)} variable(s); {matched:,} of {len(out):,} rows have new values"
+           + (f". Skipped (already in your data): {', '.join(clash)}" if clash else "") + ".")
+    return new_ds, msg
 
 
 # --- New variables ------------------------------------------------------------

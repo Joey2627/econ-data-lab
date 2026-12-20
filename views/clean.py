@@ -70,7 +70,64 @@ with tabs[0]:
 
 # --- Missing values -------------------------------------------------------------------------
 with tabs[1]:
-    cols = st.multiselect("Variables", vars_, default=[c for c in rep.loc[rep["Missing"] > 0, "Column"]][:5],
+    st.markdown("##### Analyze")
+    miss_cols = [c for c in rep.loc[rep["Missing"] > 0, "Column"]]
+    if not miss_cols:
+        st.success("No missing values in the numeric variables.")
+    else:
+        acols = st.multiselect("Variables to analyze", vars_, default=miss_cols[:8],
+                               format_func=ds.label, key="cl_mv_an")
+        if acols:
+            n_cc = cl.complete_cases(ds, acols)
+            a1, a2, a3 = st.columns(3)
+            a1.metric("Rows", f"{len(ds.df):,}")
+            a2.metric("Complete on all of these", f"{n_cc:,}",
+                      delta=f"{100 * n_cc / max(len(ds.df), 1):.0f}% kept", delta_color="off")
+            a3.metric("Lost to listwise deletion", f"{len(ds.df) - n_cc:,}",
+                      help="A regression with these variables drops every row with a gap in any "
+                           "of them.")
+            an1, an2, an3 = st.tabs(["Over time", "Patterns", "Is it random?"])
+            with an1:
+                if ds.time:
+                    mp = cl.missing_by_period(ds, acols)
+                    short = {c: (ds.labels.get(c, c)[:26] + "…") if len(ds.labels.get(c, c)) > 27
+                             else ds.labels.get(c, c) for c in acols}
+                    fig = px.imshow(mp.rename(columns=short).T, aspect="auto", zmin=0, zmax=100,
+                                    color_continuous_scale=[[0, ui.TEAL], [0.5, "#FDE68A"], [1, ui.CORAL]],
+                                    labels={"color": "% missing", "x": ds.time.title(), "y": ""})
+                    fig.update_layout(height=max(240, 34 * len(acols) + 120), margin=dict(t=20))
+                    st.plotly_chart(fig, width="stretch")
+                    st.caption("Where each series starts and stops, and the years with gaps. "
+                               "Recent years are often missing because data arrive with a lag.")
+                else:
+                    st.caption("Needs a time column.")
+            with an2:
+                pat = cl.missing_patterns(ds, acols)
+                st.dataframe(ui.fmt_table(pat, 1), hide_index=True, width="stretch")
+                st.caption("Each row is one combination of present (✓) and missing (✗) values, "
+                           "most common first. A few dominant patterns usually mean whole series "
+                           "start late or stop early; many scattered patterns mean random gaps.")
+            with an3:
+                tcol = st.selectbox("Missingness in", [c for c in acols if c in miss_cols] or acols,
+                                    format_func=ds.label, key="cl_mv_test")
+                mt = cl.missingness_tests(ds, tcol, [v for v in vars_ if v != tcol][:15])
+                if mt.empty:
+                    st.caption("Not enough data to compare.")
+                else:
+                    st.dataframe(ui.fmt_table(mt, 3), hide_index=True, width="stretch")
+                    rel = mt.loc[mt["Related to missingness?"] == "Yes", "Variable"].tolist()
+                    if rel:
+                        ui.verdict(f"Rows where **{ds.labels.get(tcol, tcol)}** is missing differ "
+                                   f"systematically in: {', '.join(rel)}. The data are not missing "
+                                   "completely at random, so dropping incomplete rows may bias "
+                                   "results; consider filling within units or a robustness check.")
+                    else:
+                        st.caption("No significant differences: consistent with values missing at "
+                                   "random with respect to these variables.")
+
+    st.divider()
+    st.markdown("##### Fix")
+    cols = st.multiselect("Variables", vars_, default=miss_cols[:5],
                           format_func=ds.label, key="cl_mv_cols")
     c1, c2, c3 = st.columns([2, 1, 1])
     method = c1.selectbox("Method", list(cl.FILL_METHODS), format_func=cl.FILL_METHODS.get,
@@ -90,35 +147,79 @@ with tabs[2]:
     if not vars_:
         st.info("No numeric variables.")
     else:
+        rules = cl.OUTLIER_RULES
         c1, c2, c3 = st.columns([2, 1, 1])
-        col = c1.selectbox("Variable", vars_, format_func=ds.label, key="cl_out_col")
-        method = c2.selectbox("Rule", ["iqr", "z"], format_func={"iqr": "IQR (Tukey fences)",
-                                                                  "z": "z-score"}.get)
-        k = c3.number_input("Threshold (k)", 0.5, 10.0, 1.5 if method == "iqr" else 3.0, 0.5,
+        method = c1.selectbox("Rule", list(rules), format_func=lambda r: rules[r][0],
+                              key="cl_out_rule")
+        k = c2.number_input("Threshold (k)", 0.5, 25.0, float(rules[method][1]), 0.5,
                             key=f"cl_out_k_{method}")
-        within = st.checkbox(f"Judge outliers within each {ds.entity or 'unit'}",
-                             value=False, disabled=not ds.entity)
-        mask = cl.outlier_mask(ds, col, method, k, within)
-        st.caption(f"**{int(mask.sum())}** outliers found in {ds.labels.get(col, col)}.")
-        plot = ds.df.assign(_outlier=mask.map({True: "Outlier", False: "Normal"}))
-        fig = px.strip(plot, x=col, y=ds.entity if ds.entity and ds.df[ds.entity].nunique() <= 30 else None,
-                       color="_outlier", hover_data=[c for c in (ds.entity, ds.time) if c],
-                       color_discrete_map={"Normal": "#94A3B8", "Outlier": ui.CORAL},
-                       labels={col: ds.labels.get(col, col), "_outlier": ""})
-        fig.update_layout(height=min(700, 200 + 18 * (ds.df[ds.entity].nunique() if ds.entity else 4)),
-                          margin=dict(t=20))
-        st.plotly_chart(fig, width="stretch")
-        if mask.any():
-            st.dataframe(ds.df.loc[mask, [c for c in (ds.entity, ds.time) if c] + [col]],
-                         hide_index=True, width="stretch", height=200)
-        c1, c2 = st.columns([2, 1])
-        action = c1.selectbox("What to do", ["flag", "winsorize", "missing", "drop"], format_func={
-            "flag": "Flag them in a new 0/1 column", "winsorize": "Winsorize (new clipped column)",
-            "missing": "Set them to missing", "drop": "Drop those rows"}.get)
-        pct = c2.number_input("Winsorize at (%)", 0.5, 25.0, 1.0, 0.5,
-                              disabled=action != "winsorize") / 100
-        if st.button("Apply", type="primary", key="cl_out_go"):
-            apply(cl.treat_outliers, col, action, method, k, within, pct)
+        within = c3.checkbox(f"Within each {ds.entity or 'unit'}", value=False,
+                             disabled=not ds.entity or method == "rolling",
+                             help="Judge each value against its own unit's distribution.")
+        st.caption(rules[method][2])
+
+        scan, one, multi = st.tabs(["All variables", "One variable", "Several variables jointly"])
+        with scan:
+            summ = cl.outlier_summary(ds, vars_, method, k, within)
+            st.dataframe(ui.fmt_table(summ.drop(columns="Column"), 3), hide_index=True,
+                         width="stretch",
+                         column_config={"% of values": st.column_config.ProgressColumn(
+                             format="%.1f%%", min_value=0, max_value=max(5.0, float(summ["% of values"].max())))})
+            st.caption("Outliers are not errors by themselves: crises and booms are real. Check "
+                       "the flagged values before removing anything, and prefer flagging or "
+                       "winsorizing to deleting.")
+        with one:
+            col = st.selectbox("Variable", vars_, format_func=ds.label, key="cl_out_col")
+            mask = cl.outlier_mask(ds, col, method, k, within)
+            st.caption(f"**{int(mask.sum())}** outliers found in {ds.labels.get(col, col)}.")
+            plot = ds.df.assign(_outlier=mask.map({True: "Outlier", False: "Normal"}))
+            if method == "rolling" and ds.time:
+                ents = [e for e in ds.entities() if mask[ds.df[ds.entity] == e].any()] if ds.entity else []
+                shown = ents[:6] or (ds.entities()[:3] if ds.entity else [])
+                pdat = plot[plot[ds.entity].isin(shown)] if ds.entity else plot
+                fig = px.line(pdat.sort_values(ds.time), x=ds.time, y=col, color=ds.entity,
+                              labels={col: ds.labels.get(col, col)})
+                out_pts = pdat[pdat["_outlier"] == "Outlier"]
+                fig.add_scatter(x=out_pts[ds.time], y=out_pts[col], mode="markers",
+                                marker=dict(color=ui.CORAL, size=11, symbol="x"), name="Outlier")
+                fig.update_layout(height=420, margin=dict(t=20))
+            else:
+                fig = px.strip(plot, x=col, y=ds.entity if ds.entity and ds.df[ds.entity].nunique() <= 30 else None,
+                               color="_outlier", hover_data=[c for c in (ds.entity, ds.time) if c],
+                               color_discrete_map={"Normal": "#94A3B8", "Outlier": ui.CORAL},
+                               labels={col: ds.labels.get(col, col), "_outlier": ""})
+                fig.update_layout(height=min(700, 200 + 18 * (ds.df[ds.entity].nunique() if ds.entity else 4)),
+                                  margin=dict(t=20))
+            st.plotly_chart(fig, width="stretch")
+            if mask.any():
+                st.dataframe(ds.df.loc[mask, [c for c in (ds.entity, ds.time) if c] + [col]],
+                             hide_index=True, width="stretch", height=200)
+            c1, c2 = st.columns([2, 1])
+            action = c1.selectbox("What to do", ["flag", "winsorize", "missing", "drop"], format_func={
+                "flag": "Flag them in a new 0/1 column", "winsorize": "Winsorize (new clipped column)",
+                "missing": "Set them to missing", "drop": "Drop those rows"}.get)
+            pct = c2.number_input("Winsorize at (%)", 0.5, 25.0, 1.0, 0.5,
+                                  disabled=action != "winsorize") / 100
+            if st.button("Apply", type="primary", key="cl_out_go"):
+                apply(cl.treat_outliers, col, action, method, k, within, pct)
+        with multi:
+            st.caption("A row can look normal in each variable separately but be unusual as a "
+                       "combination. The Mahalanobis distance measures how far each row is from "
+                       "the centre of all the chosen variables together.")
+            mcols = st.multiselect("Variables", vars_, default=vars_[:min(4, len(vars_))],
+                                   format_func=ds.label, key="cl_out_multi")
+            alpha = st.select_slider("Significance level", [0.05, 0.01, 0.001, 0.0001], value=0.001,
+                                     key="cl_out_alpha")
+            if len(mcols) >= 2:
+                try:
+                    mo = cl.multivariate_outliers(ds, mcols, alpha)
+                except ValueError as err:
+                    st.info(str(err))
+                else:
+                    n_out = int((mo["Outlier?"] == "Yes").sum())
+                    st.metric("Unusual rows", f"{n_out:,} of {len(mo):,}")
+                    st.dataframe(ui.fmt_table(mo.head(50).rename(columns=lambda c: ds.labels.get(c, c)), 3),
+                                 hide_index=True, width="stretch", height=300)
 
 # --- Filter & reshape ---------------------------------------------------------------------------
 with tabs[3]:

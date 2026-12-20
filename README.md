@@ -3,18 +3,37 @@
 A website for economic data and econometrics. Visitors can:
 
 - **Get data** from the World Bank's World Development Indicators (1,400+ indicators, 200+
-  economies), or upload their own CSV, Excel or Stata file, and download it again as CSV or Excel.
-- **Explore** it with time-series charts, scatter plots and correlation matrices.
+  economies), the IMF (World Economic Outlook, with projections) and FRED (US and global
+  macro and financial series), or upload a CSV, Excel (any sheet) or Stata file (labels kept).
+  Combine sources by country and year, and download everything again as CSV or Excel.
+- **Document it** in a data dictionary: description, unit, source and coverage of every
+  variable, editable, exported as a codebook.
+- **Check it:** missing-value analysis (listwise-deletion loss, gaps over time, patterns,
+  tests of whether gaps are random) and outlier detection (IQR, z, modified z, percentiles,
+  Hampel jumps, Mahalanobis), with fixes that can be undone.
+- **Describe it:** summary statistics (with skewness, kurtosis, normality tests and panel
+  between/within variation), distributions, trends, scatter plots and correlation matrices
+  with p-values (Pearson, Spearman, Kendall; pairwise, listwise or within units).
 - **Run models:**
   - **OLS** with robust, Newey-West or clustered standard errors and diagnostics
-    (Breusch-Pagan, Jarque-Bera, RESET, Durbin-Watson, VIF)
+    (Breusch-Pagan, White, Jarque-Bera, RESET, Durbin-Watson, Breusch-Godfrey, VIF),
+    influential observations, standardized coefficients and elasticities
+  - **IV** by 2SLS, LIML or efficient GMM, with first-stage diagnostics and coefficients,
+    Anderson-Rubin, Wu-Hausman and overidentification tests
   - **Unit-root tests:** ADF, KPSS and Zivot-Andrews in levels and differences, with the
     order of integration, plus Fisher-type panel unit-root tests (Maddala-Wu, Choi)
-  - **ARDL** with automatic lag selection, the Pesaran-Shin-Smith bounds test, long-run
-    coefficients, the error-correction term, diagnostics and CUSUM
+  - **ARDL** with an I(2) pre-test, automatic lag selection and a ranking of the best lag
+    structures, the Pesaran-Shin-Smith bounds test, long-run coefficients, the
+    error-correction term, diagnostics, CUSUM and CUSUM of squares
   - **Panel data:** pooled, fixed effects (entity, time, two-way), random effects, between and
-    first differences; clustered, two-way clustered or Driscoll-Kraay errors; Hausman test and
-    side-by-side comparison
+    first differences; clustered, two-way clustered or Driscoll-Kraay errors; a "which model?"
+    battery (poolability F, Breusch-Pagan LM, Hausman, Pesaran CD, Wooldridge) with a
+    recommendation; side-by-side comparison
+  - **VAR** with Granger and block-exogeneity tests, impulse responses, variance
+    decomposition, stability roots, forecasts, and Johansen cointegration
+  - Quantile regression, difference-in-differences and ARIMA
+- **Report it:** every regression page shows a standardized journal-style table (LaTeX, Word,
+  HTML, CSV) next to the detailed coefficients.
 
 Built with [Streamlit](https://streamlit.io), [statsmodels](https://www.statsmodels.org) and
 [linearmodels](https://bashtage.github.io/linearmodels/).
@@ -72,11 +91,18 @@ Unsplash or Pexels).
 
 ```
 app.py              navigation and page setup
-views/              one file per page (home, data, explore, ols, unit_root, ardl, panel, methods)
+views/              one file per page (data, dictionary, clean, explore, each model, publish...)
 econlab/
-  worldbank.py      World Bank API client
-  data.py           the Dataset object, file reading/writing, variable transforms
-  models.py         all the econometrics (no Streamlit code, so it is easy to test)
+  worldbank.py      World Bank API client (snapshot + live API, indicator metadata)
+  imf.py            IMF DataMapper client
+  fred.py           FRED client (API key optional)
+  data.py           the Dataset object, file reading/writing, merging sources, transforms
+  dictionary.py     the data dictionary and codebook
+  describe.py       summary statistics, panel variation, correlations
+  cleaning.py       missing values, outliers, filtering, reshaping, dummies
+  models.py         OLS, unit roots, ARDL, panel models and their tests
+  advanced.py       IV/LIML/GMM, quantile, DiD, VAR, Johansen, ARIMA
+  publish.py        journal-style regression tables and exports
   ui.py             shared page helpers and styling
 scripts/            refresh_data.py (stored data) and make_assets.py (video, images, logo)
 static/             the video, images and logo, served at app/static/
@@ -95,8 +121,21 @@ pytest
 ## Data and licence
 
 World Bank data are under [CC BY 4.0](https://datacatalog.worldbank.org/public-licenses):
-cite *World Bank, World Development Indicators*. Uploaded files stay in the visitor's session
-and are not saved.
+cite *World Bank, World Development Indicators*. Cite the IMF (*World Economic Outlook*,
+via IMF DataMapper) and FRED (*Federal Reserve Bank of St. Louis*) when you use their data.
+Uploaded files stay in the visitor's session and are not saved.
+
+**FRED API key (optional).** Without a key, EconLab uses FRED's public CSV downloads, falling
+back to the ALFRED mirror when the main site blocks cloud servers. A free key
+([request one](https://fred.stlouisfed.org/docs/api/api_key.html)) adds search, series
+descriptions and faster downloads. Set it as `FRED_API_KEY` in the environment, or on
+Streamlit Cloud under **App settings → Secrets**:
+
+```toml
+FRED_API_KEY = "your key"
+```
+
+Visitors can also paste their own key on the Get data page; it stays in their session.
 
 ## Publication outputs and replication
 

@@ -119,8 +119,8 @@ if saved:
     if out.means is not None:
         st.markdown("**2×2 table of means**")
         st.dataframe(ui.fmt_table(out.means), width="stretch")
-    st.markdown("**Full coefficient table**")
-    ui.show_coefs(out.table, ds.labels)
+    st.markdown("**Results**")
+    ui.results("did", out, [{"depvar": y, "entity": ds.entity, "time": ds.time}], ds.labels)
     st.caption("With treatment starting at different times, two-way FE averages comparisons that "
                "can be biased if effects change over time; the event study helps you check.")
     tables = {"Estimate": out.estimate, "Coefficients": out.table, "Trends": out.trends.set_index(ds.time)}

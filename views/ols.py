@@ -44,8 +44,12 @@ if go:
     if yrs:
         d = d[d[ds.time].between(*yrs)]
     try:
+        ts = bool(ds.time) and (not ds.entity or sample != "All")
+        if ts:
+            d = d.sort_values(ds.time)
         st.session_state["ols_out"] = models.ols(d, y, xs, cov, hac or None,
-                                                 groups=ds.entity, constant=constant)
+                                                 groups=ds.entity, constant=constant,
+                                                 time_series=ts)
         st.session_state["ols_meta"] = (y, xs, covs[cov], sample)
         ui.record_model("ols", f"OLS: {ds.label(y)}",
                         cg.ols_code(ds, y, xs, cov, hac, constant, sample, yrs),
@@ -69,9 +73,18 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     cov_key = next((k for k, v in models.COV_TYPES.items() if v == cov_label), "HC1")
     ui.interpretation(interp.ols(out, y, ds.labels, cov_key))
     ui.rq_answer("ols", out, y, ds)
-    ui.show_coefs(out.table, ds.labels)
+    ui.results("ols", out, [{"depvar": y, "se_note": cov_label}], ds.labels)
     with st.expander("All model statistics"):
         ui.show_stats(out.stats)
+    sc = models.standardized_coefs(out, y)
+    if not sc.empty:
+        with st.expander("Standardized coefficients and elasticities"):
+            st.dataframe(ui.fmt_table(sc.rename(index=lambda i: ds.labels.get(i, i)), 3),
+                         width="stretch")
+            st.caption("Beta: the change in y, in standard deviations, for a one-standard-deviation "
+                       "change in x; it lets you compare variables measured in different units. "
+                       "Elasticity: the % change in y for a 1% change in x, at the sample means "
+                       "(meaningful for variables in levels, not in rates or logs).")
 
     st.markdown("**Diagnostics**")
     st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
@@ -81,8 +94,10 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
         st.dataframe(ui.fmt_table(vif, 2), hide_index=True, width="stretch")
 
     with st.expander("Residual plots"):
+        import numpy as np
+        from scipy import stats as sps
         res = out.result
-        c1, c2 = st.columns(2)
+        c1, c2, c3 = st.columns(3)
         f1 = px.scatter(x=res.fittedvalues, y=res.resid, labels={"x": "Fitted", "y": "Residual"},
                         template=ui.TEMPLATE, title="Residuals vs fitted")
         f1.add_hline(y=0, line_dash="dot")
@@ -90,6 +105,27 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
         f2 = px.histogram(x=res.resid, nbins=30, labels={"x": "Residual"},
                           template=ui.TEMPLATE, title="Residual distribution")
         c2.plotly_chart(f2, width="stretch")
+        r = np.sort(np.asarray(res.resid) / np.std(res.resid))
+        q = sps.norm.ppf((np.arange(1, len(r) + 1) - 0.5) / len(r))
+        f3 = px.scatter(x=q, y=r, labels={"x": "Normal quantiles", "y": "Standardized residual"},
+                        template=ui.TEMPLATE, title="Normal Q-Q plot")
+        f3.add_scatter(x=[q.min(), q.max()], y=[q.min(), q.max()], mode="lines",
+                       line=dict(dash="dash", color=ui.CORAL), showlegend=False)
+        c3.plotly_chart(f3, width="stretch")
+
+    with st.expander("Influential observations"):
+        inf, cut = models.influence(out)
+        ids = [c for c in (ds.entity, ds.time) if c]
+        shown = ds.df.loc[inf.index, ids].join(inf) if ids else inf
+        st.dataframe(ui.fmt_table(shown, 3), hide_index=True, width="stretch")
+        n_inf = int((inf["Influential?"] == "Yes").sum())
+        cook_cut = cut["Cook's distance"]
+        st.caption(f"The rows that move the estimates most. Cut-offs: Cook's distance > "
+                   f"{cook_cut:.3f} (4/n), leverage > {cut['Leverage']:.3f} (2k/n), "
+                   "|studentized residual| > 3. "
+                   + (f"{n_inf} of the top rows pass a cut-off: check they are not data errors, and "
+                      "re-run without them as a robustness check." if n_inf else
+                      "No row stands out."))
 
     with st.expander("Full statsmodels output"):
         st.code(out.result.summary().as_text(), language=None)

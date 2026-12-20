@@ -18,7 +18,8 @@ def _new(ds: Dataset, df: pd.DataFrame, labels: dict | None = None, time=..., en
     return Dataset(df.reset_index(drop=True),
                    ds.time if time is ... else time,
                    ds.entity if entity is ... else entity,
-                   dict(ds.labels if labels is None else labels), ds.source)
+                   dict(ds.labels if labels is None else labels), ds.source,
+                   meta={c: m for c, m in ds.meta.items() if c in df.columns})
 
 
 def _sorted(ds: Dataset) -> pd.DataFrame:
@@ -49,6 +50,57 @@ def missing_matrix(ds: Dataset, cols: list[str]) -> pd.DataFrame:
     if not ds.entity:
         return ds.df[cols].notna().mean().to_frame("all rows").T
     return ds.df.groupby(ds.entity)[cols].apply(lambda g: g.notna().mean())
+
+
+def complete_cases(ds: Dataset, cols: list[str]) -> int:
+    """Rows a regression on `cols` would keep (listwise deletion)."""
+    return int(ds.df[cols].replace([np.inf, -np.inf], np.nan).notna().all(axis=1).sum()) if cols else len(ds.df)
+
+
+def missing_by_period(ds: Dataset, cols: list[str]) -> pd.DataFrame:
+    """% missing per period (rows) and variable (columns): shows where series start and stop."""
+    if not ds.time:
+        raise ValueError("Needs a time column.")
+    return 100 * ds.df.groupby(ds.time)[cols].apply(lambda g: g.isna().mean())
+
+
+def missing_patterns(ds: Dataset, cols: list[str], top: int = 15) -> pd.DataFrame:
+    """The most common combinations of present (✓) and missing (✗) values across rows."""
+    m = ds.df[cols].isna()
+    key = m.apply(lambda r: "".join("0" if v else "1" for v in r), axis=1)
+    counts = key.value_counts()
+    rows = []
+    for pat, n in counts.head(top).items():
+        row = {ds.labels.get(c, c): ("✓" if ch == "1" else "✗") for c, ch in zip(cols, pat)}
+        row["Rows"] = int(n)
+        row["% of rows"] = 100 * n / len(ds.df)
+        row["Variables missing"] = pat.count("0")
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def missingness_tests(ds: Dataset, col: str, others: list[str]) -> pd.DataFrame:
+    """Is missingness in `col` related to the other variables?
+
+    Compares the mean of each other variable where `col` is missing vs present (Welch
+    t-test). Big, significant gaps mean the data are not missing completely at random,
+    so dropping incomplete rows can bias the results."""
+    from scipy import stats as sps
+    miss = ds.df[col].isna()
+    rows = []
+    for o in others:
+        if o == col:
+            continue
+        a = ds.df.loc[miss, o].dropna()
+        b = ds.df.loc[~miss, o].dropna()
+        if len(a) < 3 or len(b) < 3:
+            continue
+        t = sps.ttest_ind(a, b, equal_var=False)
+        rows.append({"Variable": ds.labels.get(o, o), f"Mean where {col} is missing": a.mean(),
+                     f"Mean where {col} is present": b.mean(), "t": float(t.statistic),
+                     "p-value": float(t.pvalue),
+                     "Related to missingness?": "Yes" if t.pvalue < 0.05 else "No"})
+    return pd.DataFrame(rows)
 
 
 FILL_METHODS = {
@@ -99,25 +151,100 @@ def fill_missing(ds: Dataset, cols: list[str], method: str, within_unit: bool = 
 
 # --- Outliers -----------------------------------------------------------------------------
 
+OUTLIER_RULES = {
+    "iqr": ("IQR (Tukey fences)", 1.5,
+            "Outside Q1 − k·IQR to Q3 + k·IQR. Robust; k = 1.5 is mild, 3 is extreme."),
+    "z": ("z-score", 3.0, "More than k standard deviations from the mean. Assumes a roughly "
+          "normal shape, and the outliers themselves inflate the SD."),
+    "mad": ("Modified z-score (median and MAD)", 3.5,
+            "Like the z-score but built on the median and the median absolute deviation, so the "
+            "outliers do not mask themselves (Iglewicz and Hoaglin: k = 3.5)."),
+    "pct": ("Percentiles", 1.0, "In the lowest or highest k percent of the values."),
+    "rolling": ("Jumps over time (Hampel filter)", 3.0,
+                "More than k robust SDs away from the median of the 5 surrounding periods: "
+                "catches spikes and data-entry errors in a series."),
+}
+
+
 def outlier_mask(ds: Dataset, col: str, method: str = "iqr", k: float = 1.5,
                  within_unit: bool = False) -> pd.Series:
-    """True where `col` is an outlier: IQR rule (outside Q1 − k·IQR, Q3 + k·IQR)
-    or z-score rule (|z| > k)."""
-    s = ds.df[col]
+    """True where `col` is an outlier under the chosen rule (see OUTLIER_RULES)."""
+    s = ds.df[col].astype(float)
 
     def flag(x: pd.Series) -> pd.Series:
         if method == "iqr":
             q1, q3 = x.quantile(0.25), x.quantile(0.75)
             iqr = q3 - q1
             return (x < q1 - k * iqr) | (x > q3 + k * iqr)
-        z = (x - x.mean()) / x.std()
-        return z.abs() > k
+        if method == "z":
+            z = (x - x.mean()) / x.std()
+            return z.abs() > k
+        if method == "mad":
+            med = x.median()
+            mad = (x - med).abs().median()
+            if not mad:
+                return pd.Series(False, index=x.index)
+            return (0.6745 * (x - med) / mad).abs() > k
+        if method == "pct":
+            lo, hi = x.quantile(k / 100), x.quantile(1 - k / 100)
+            return (x < lo) | (x > hi)
+        if method == "rolling":
+            med = x.rolling(5, center=True, min_periods=3).median()
+            mad = (x - med).abs().rolling(5, center=True, min_periods=3).median()
+            scale = 1.4826 * mad
+            return ((x - med).abs() > k * scale) & (scale > 0)
+        raise ValueError(method)
 
-    if within_unit and ds.entity:
+    if method == "rolling" and ds.time:
+        order = [c for c in (ds.entity, ds.time) if c]
+        srt = ds.df.sort_values(order)
+        x = srt[col].astype(float)
+        m = x.groupby(srt[ds.entity]).transform(flag) if ds.entity else flag(x)
+        m = m.reindex(ds.df.index)
+    elif within_unit and ds.entity:
         m = s.groupby(ds.df[ds.entity]).transform(flag)
     else:
         m = flag(s)
     return m.fillna(False).astype(bool)
+
+
+def outlier_summary(ds: Dataset, cols: list[str], method: str = "iqr", k: float = 1.5,
+                    within_unit: bool = False) -> pd.DataFrame:
+    """Outlier counts for many variables at once, most affected first."""
+    rows = []
+    for c in cols:
+        m = outlier_mask(ds, c, method, k, within_unit)
+        n_obs = int(ds.df[c].notna().sum())
+        vals = ds.df.loc[m, c]
+        rows.append({"Variable": ds.labels.get(c, c), "Column": c, "Outliers": int(m.sum()),
+                     "% of values": 100 * m.sum() / n_obs if n_obs else 0.0,
+                     "Lowest flagged": vals.min() if len(vals) else np.nan,
+                     "Highest flagged": vals.max() if len(vals) else np.nan,
+                     "Median": ds.df[c].median()})
+    return pd.DataFrame(rows).sort_values("% of values", ascending=False).reset_index(drop=True)
+
+
+def multivariate_outliers(ds: Dataset, cols: list[str], alpha: float = 0.001) -> pd.DataFrame:
+    """Rows that are unusual as a combination (Mahalanobis distance, χ² cut-off).
+
+    A country-year can be ordinary in each variable alone but odd jointly (high growth
+    with deep recession-level investment, say). Uses rows with all `cols` present."""
+    from scipy import stats as sps
+    if len(cols) < 2:
+        raise ValueError("Pick at least two variables.")
+    d = ds.df[cols].replace([np.inf, -np.inf], np.nan).dropna().astype(float)
+    if len(d) <= len(cols) + 2:
+        raise ValueError("Too few complete rows for these variables.")
+    x = d.values - d.values.mean(axis=0)
+    inv = np.linalg.pinv(np.cov(x, rowvar=False))
+    dist2 = np.einsum("ij,jk,ik->i", x, inv, x)
+    p = sps.chi2.sf(dist2, len(cols))
+    ids = [c for c in (ds.entity, ds.time) if c]
+    out = ds.df.loc[d.index, ids + cols].copy()
+    out.insert(len(ids), "Distance²", dist2)
+    out.insert(len(ids) + 1, "p-value", p)
+    out.insert(len(ids) + 2, "Outlier?", np.where(p < alpha, "Yes", "No"))
+    return out.sort_values("Distance²", ascending=False)
 
 
 def treat_outliers(ds: Dataset, col: str, action: str, method: str = "iqr", k: float = 1.5,
@@ -184,6 +311,7 @@ def rename_column(ds: Dataset, old: str, new: str, label: str | None = None) -> 
     if new != old and new in ds.df.columns:
         raise ValueError(f"A column called {new} already exists.")
     labels = {(new if k == old else k): v for k, v in ds.labels.items()}
+    meta = {(new if k == old else k): v for k, v in ds.meta.items()}
     if label:
         labels[new] = label
     elif old in ds.labels and new != old:
@@ -191,6 +319,7 @@ def rename_column(ds: Dataset, old: str, new: str, label: str | None = None) -> 
     out = _new(ds, ds.df.rename(columns={old: new}), labels,
                time=new if ds.time == old else ds.time,
                entity=new if ds.entity == old else ds.entity)
+    out.meta = meta
     return out, f"Renamed {old} → {new}."
 
 

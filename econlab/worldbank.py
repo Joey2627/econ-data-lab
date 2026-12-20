@@ -307,4 +307,53 @@ def download_indicator_catalog() -> pd.DataFrame:
         "code": r["id"],
         "name": r["name"],
         "topic": ", ".join(t.get("value", "") for t in r.get("topics") or [] if t.get("value")),
+        "description": " ".join(str(r.get("sourceNote") or "").split()),
+        "source_org": " ".join(str(r.get("sourceOrganization") or "").split()),
+        "unit": r.get("unit") or "",
     } for r in recs]).drop_duplicates("code").sort_values("name").reset_index(drop=True)
+
+
+def unit_from_name(name: str) -> str:
+    """WDI names carry the unit in brackets: 'GDP growth (annual %)' -> 'annual %'."""
+    import re
+    m = re.findall(r"\(([^()]*)\)", name or "")
+    return m[-1] if m else ""
+
+
+def indicator_meta(codes: list[str], catalog: pd.DataFrame | None = None) -> dict[str, dict]:
+    """Data-dictionary entries (description, unit, source) for WDI indicator codes.
+
+    Uses the stored catalog; codes it lacks are looked up live (and skipped quietly
+    if the API is down)."""
+    if catalog is None:
+        try:
+            catalog = fetch_indicator_catalog()
+        except Exception:
+            catalog = pd.DataFrame(columns=["code"])
+    cat = catalog.set_index("code") if "code" in catalog.columns else pd.DataFrame()
+    out = {}
+    for code in codes:
+        row = cat.loc[code] if code in cat.index else None
+        if row is None:
+            try:
+                rec = (_get(f"{API}/indicator/{code}", {"format": "json"}) or [None, []])[1][0]
+                row = {"name": rec.get("name", ""), "description": rec.get("sourceNote", ""),
+                       "source_org": rec.get("sourceOrganization", ""), "unit": rec.get("unit", "")}
+            except Exception:
+                row = {"name": POPULAR_INDICATORS.get(code, code)}
+        get = (lambda k: str(row.get(k, "") or "").strip()) if isinstance(row, dict) else \
+              (lambda k: str(row[k]).strip() if k in row.index and pd.notna(row[k]) else "")
+        out[code] = {
+            "description": " ".join(get("description").split()),
+            "unit": get("unit") or unit_from_name(get("name")),
+            "source": "World Bank, World Development Indicators"
+                      + (f" (original source: {get('source_org')})" if get("source_org") else ""),
+            "code": code,
+        }
+    return out
+
+
+def country_info(iso3: list[str] | None = None) -> pd.DataFrame:
+    """Region and income group by ISO3 code (for grouping and dummies)."""
+    c = fetch_countries()[["iso3", "region", "income"]]
+    return c if iso3 is None else c[c["iso3"].isin(iso3)]

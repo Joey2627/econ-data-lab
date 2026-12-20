@@ -100,11 +100,30 @@ def column_from(kind: str, out, labels: dict | None = None, depvar: str = "", na
                       {"Model": out.stats.loc["Model", "Value"]},
                       {"Observations": int(out.stats.loc["Observations", "Value"]),
                        "Bounds F": out.bounds["F statistic"]}, se_note, kind)
+    if kind == "var":
+        eq = kw.get("equation") or out.result.names[0]
+        r = out.result
+        t = pd.DataFrame({"Coefficient": r.params[eq], "Std. error": r.stderr[eq],
+                          "p-value": r.pvalues[eq], "stat": r.tvalues[eq]})
+        t.index = [_var_term(i, labels) for i in t.index]
+        return Column(name or labels.get(eq, eq)[:24], labels.get(eq, eq), t,
+                      {"Lags": str(out.lag)}, {"Observations": int(r.nobs)}, se_note, kind)
+    if kind == "iv_ols":   # the OLS column next to an IV estimate
+        return Column(name or "OLS", dv, _coefs(out.ols_table), {},
+                      {"Observations": out.nobs}, se_note, "ols")
     if kind == "arima":
         return Column(name or out.stats.loc["Model", "Value"].split(" ")[0], dv, _coefs(out.table),
                       {}, {"Observations": int(out.stats.loc["Observations", "Value"]),
                            "AIC": float(out.stats.loc["AIC", "Value"])}, se_note, kind)
     raise ValueError(f"No table column for {kind}.")
+
+
+def _var_term(term: str, labels: dict) -> str:
+    """'L2.gdp' -> 'GDP growth (t−2)'."""
+    m = re.match(r"L(\d+)\.(.+)", term)
+    if m:
+        return f"{labels.get(m.group(2), m.group(2))} (t−{m.group(1)})"
+    return term
 
 
 # --- the table ---------------------------------------------------------------------------

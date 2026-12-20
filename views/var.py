@@ -1,3 +1,4 @@
+import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
@@ -98,6 +99,24 @@ if saved and saved[0] == "var":
     st.dataframe(ui.fmt_table(g), hide_index=True, width="stretch")
     st.caption("H0: past values of x do not help predict y. 'Granger causes' means 'helps "
                "forecast', not necessarily a causal effect.")
+    if len(out.block):
+        with st.expander("Block exogeneity: do all the other variables together help predict each one?"):
+            b = out.block.assign(Equation=out.block["Equation"].map(lab))
+            st.dataframe(ui.fmt_table(b), hide_index=True, width="stretch")
+            st.caption("Wald test that every lag of every other variable is zero in that "
+                       "equation. Not rejecting means the variable is (block) exogenous: it "
+                       "evolves on its own.")
+
+    st.markdown("#### Estimated equations")
+    import pandas as pd
+    r = out.result
+    det = pd.concat({lab(c): pd.DataFrame({"Coefficient": r.params[c], "Std. error": r.stderr[c],
+                                           "t": r.tvalues[c], "p-value": r.pvalues[c]})
+                     for c in cols_})
+    det.index = [f"{e}: {t}" for e, t in det.index]
+    ui.results("var", out, [{"equation": c} for c in cols_], ds.labels, detailed=det, key="var_eq")
+    st.caption("One column per equation; each row is a lag of a variable. Individual VAR "
+               "coefficients are hard to read: impulse responses below summarize them.")
 
     st.markdown("#### 2. Impulse responses (orthogonalized, 95% bands)")
     ir = out.irf
@@ -129,10 +148,58 @@ if saved and saved[0] == "var":
     fig.update_layout(height=340, margin=dict(t=40), legend=dict(orientation="h", y=-0.25))
     st.plotly_chart(fig, width="stretch")
 
-    st.markdown("#### 4. Lag selection and diagnostics")
+    if len(out.forecast):
+        st.markdown("#### 4. Forecasts (95% intervals)")
+        fc = out.forecast
+        t_last = ds.series(unit).dropna(subset=cols_)[ds.time].max()
+        step_x = (lambda h: t_last + h) if isinstance(t_last, (int, np.integer)) else (lambda h: h)
+        figf = make_subplots(rows=1, cols=n, subplot_titles=[short[c] for c in cols_])
+        hist = out.data.tail(20).reset_index(drop=True)
+        hx = [step_x(h) for h in range(-len(hist) + 1, 1)]
+        for j, c in enumerate(cols_, 1):
+            f = fc[fc["variable"] == c]
+            xs_ = [step_x(h) for h in f["step"]]
+            figf.add_trace(go.Scatter(x=hx, y=hist[c], line=dict(color="#475569"), showlegend=False),
+                           row=1, col=j)
+            figf.add_trace(go.Scatter(x=xs_ + xs_[::-1], y=list(f["high"]) + list(f["low"])[::-1],
+                                      fill="toself", fillcolor="rgba(20,184,166,.18)",
+                                      line=dict(width=0), hoverinfo="skip", showlegend=False),
+                           row=1, col=j)
+            figf.add_trace(go.Scatter(x=xs_, y=f["mean"], line=dict(color=ui.TEAL_DARK, width=2.5),
+                                      showlegend=False), row=1, col=j)
+        figf.update_annotations(font_size=11)
+        figf.update_layout(template=ui.TEMPLATE, height=320, margin=dict(t=40))
+        st.plotly_chart(figf, width="stretch")
+        st.caption("Grey: recent data. Teal: forecast with its 95% interval, which widens with "
+                   "the horizon.")
+
+    st.markdown("#### 5. Lag selection, stability and diagnostics")
     c1, c2 = st.columns(2)
-    c1.dataframe(ui.fmt_table(out.selection, 3), width="stretch")
+    sel = out.selection.copy()
+    for col in sel.columns:
+        best = sel[col].idxmin()
+        sel[col] = sel[col].map(lambda v: f"{v:.3f}")
+        sel.loc[best, col] += " *"
+    c1.dataframe(sel, width="stretch")
+    c1.caption("\\* = lag order each criterion prefers.")
     c2.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    if len(out.roots):
+        with st.expander("Stability: roots of the companion matrix"):
+            st.dataframe(ui.fmt_table(out.roots, 4), hide_index=True, width="stretch")
+            th = np.linspace(0, 2 * np.pi, 200)
+            figr = go.Figure()
+            figr.add_scatter(x=np.cos(th), y=np.sin(th), mode="lines", line=dict(color="#CBD5E1"),
+                             showlegend=False)
+            figr.add_scatter(x=out.roots["Real"], y=out.roots["Imaginary"], mode="markers",
+                             marker=dict(size=10, color=[ui.TEAL if m < 1 else ui.CORAL
+                                                         for m in out.roots["Modulus"]]),
+                             showlegend=False)
+            figr.update_layout(template=ui.TEMPLATE, height=360, width=380,
+                               xaxis=dict(scaleanchor="y", range=[-1.3, 1.3]),
+                               yaxis=dict(range=[-1.3, 1.3]), margin=dict(t=20))
+            st.plotly_chart(figr)
+            st.caption("The VAR is stable when every root lies inside the unit circle. Roots "
+                       "close to 1 mean shocks die out slowly (near unit roots).")
     with st.expander("Full statsmodels output"):
         st.code(str(out.result.summary()), language=None)
     ui.credibility("var", f"VAR({out.lag})" + (f" ({unit})" if unit else ""), cred.var(out))

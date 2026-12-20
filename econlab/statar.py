@@ -173,7 +173,11 @@ def stata_block(spec: dict, names: dict, labels: dict) -> list[str]:
             lines += ["generate long obs = _n", "tsset obs"]
         vce = {"robust": ", vce(robust)", "unadjusted": "", "clustered": ", vce(cluster id)",
                "kernel": ", vce(hac nwest)"}[cov]
-        lines.append(f"ivregress 2sls {y} {exog} ({endog} = {instr}){vce}".replace("  ", " "))
+        est = spec.get("estimator", "2sls")
+        if est == "gmm":
+            wm = {"clustered": "wmatrix(cluster id)", "kernel": "wmatrix(hac nwest)"}.get(cov, "wmatrix(robust)")
+            vce = (vce + " " + wm) if vce else f", {wm}"
+        lines.append(f"ivregress {est} {y} {exog} ({endog} = {instr}){vce}".replace("  ", " "))
         lines.append(f"estimates store m_{k}")
         lines += ["estat firststage", "estat endogenous"]
         if len(spec["instr"]) > len(spec["endog"]):
@@ -390,6 +394,9 @@ def r_block(spec: dict, names: dict, labels: dict) -> list[str]:
         endog = [n(x) for x in spec["endog"]]
         instr = [n(x) for x in spec["instr"]]
         f = f"{y} ~ {' + '.join(exog + endog)} | {' + '.join(exog + instr)}"
+        if spec.get("estimator", "2sls") != "2sls":
+            lines.append(f"# EconLab estimated this model by {spec['estimator'].upper()}; ivreg() below "
+                         "is 2SLS, so coefficients can differ slightly.")
         lines.append(f"m_iv <- ivreg({f}, data = d)")
         vc = {"robust": 'vcovHC(m_iv, type = "HC0")', "unadjusted": "vcov(m_iv)",
               "clustered": f"vcovCL(m_iv, cluster = ~{ent}, type = \"HC0\")",

@@ -1,0 +1,86 @@
+import plotly.express as px
+import streamlit as st
+
+from econlab import models, ui
+
+ui.setup()
+ui.header("OLS regression", "Ordinary least squares with robust inference and diagnostics.")
+ds = ui.require_dataset()
+ui.dataset_badge(ds)
+
+with st.container(border=True):
+    y = ui.pick_var("Dependent variable (y)", ds, "ols_y")
+    xs =ui.pick_vars("Explanatory variables (x)", ds, "ols_x", exclude=[y])
+    c1, c2, c3, c4 = st.columns(4)
+    covs = dict(models.COV_TYPES)
+    if not ds.entity:
+        covs.pop("cluster")
+    cov = c1.selectbox("Standard errors", list(covs), format_func=covs.get, key="ols_cov")
+    hac = c2.number_input("HAC lags (0 = automatic)", 0, 20, 0, disabled=cov != "HAC")
+    constant = c3.checkbox("Include constant", True)
+    sample = "All"
+    if ds.entity:
+        sample = c4.selectbox(f"Sample", ["All", *ds.entities()], key="ols_sample",
+                              help=f"Use every {ds.entity}, or just one.")
+    if ds.time and ds.df[ds.time].dtype.kind in "iu":
+        lo, hi = int(ds.df[ds.time].min()), int(ds.df[ds.time].max())
+        if lo < hi:
+            yrs = st.slider("Periods", lo, hi, (lo, hi), key="ols_years")
+        else:
+            yrs = (lo, hi)
+    else:
+        yrs = None
+    go = st.button("Run regression", type="primary", disabled=not xs)
+
+if go:
+    d = ds.df
+    if sample != "All":
+        d = d[d[ds.entity] == sample]
+    if yrs:
+        d = d[d[ds.time].between(*yrs)]
+    try:
+        st.session_state["ols_out"] = models.ols(d, y, xs, cov, hac or None,
+                                                 groups=ds.entity, constant=constant)
+        st.session_state["ols_meta"] = (y, xs, covs[cov], sample)
+    except Exception as err:
+        st.error(str(err))
+        st.session_state.pop("ols_out", None)
+
+out = st.session_state.get("ols_out")
+if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.columns:
+    y, xs, cov_label, sample = st.session_state["ols_meta"]
+    st.subheader(f"{ds.labels.get(y, y)}")
+    st.caption(f"{out.nobs:,} observations · {cov_label} standard errors"
+               + (f" · sample: {sample}" if sample != "All" else ""))
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        ui.show_coefs(out.table, ds.labels)
+    with c2:
+        ui.show_stats(out.stats)
+
+    st.markdown("**Diagnostics**")
+    st.dataframe(ui.fmt_table(out.diagnostics), hide_index=True, width="stretch")
+    if not out.vif.empty:
+        vif = out.vif.assign(Variable=lambda t: t["Variable"].map(lambda c: ds.labels.get(c, c)))
+        st.markdown("**Multicollinearity (VIF; above 10 is a warning sign)**")
+        st.dataframe(ui.fmt_table(vif, 2), hide_index=True, width="stretch")
+
+    with st.expander("Residual plots"):
+        res = out.result
+        c1, c2 = st.columns(2)
+        f1 = px.scatter(x=res.fittedvalues, y=res.resid, labels={"x": "Fitted", "y": "Residual"},
+                        template="simple_white", title="Residuals vs fitted")
+        f1.add_hline(y=0, line_dash="dot")
+        c1.plotly_chart(f1, width="stretch")
+        f2 = px.histogram(x=res.resid, nbins=30, labels={"x": "Residual"},
+                          template="simple_white", title="Residual distribution")
+        c2.plotly_chart(f2, width="stretch")
+
+    with st.expander("Full statsmodels output"):
+        st.code(out.result.summary().as_text(), language=None)
+
+    ui.downloads("ols", {"Coefficients": out.table, "Model stats": out.stats,
+                         "Diagnostics": out.diagnostics.set_index("Test")},
+                 out.result.summary().as_text())
+
+ui.footer()

@@ -1,0 +1,68 @@
+# EconLab
+
+A website for economic data and econometrics. Visitors can:
+
+- **Get data** from the World Bank's World Development Indicators (1,400+ indicators, 200+
+  economies), or upload their own CSV, Excel or Stata file, and download it again as CSV or Excel.
+- **Explore** it with time-series charts, scatter plots and correlation matrices.
+- **Run models:**
+  - **OLS** with robust, Newey-West or clustered standard errors and diagnostics
+    (Breusch-Pagan, Jarque-Bera, RESET, Durbin-Watson, VIF)
+  - **Unit-root tests:** ADF, KPSS and Zivot-Andrews in levels and differences, with the
+    order of integration, plus Fisher-type panel unit-root tests (Maddala-Wu, Choi)
+  - **ARDL** with automatic lag selection, the Pesaran-Shin-Smith bounds test, long-run
+    coefficients, the error-correction term, diagnostics and CUSUM
+  - **Panel data:** pooled, fixed effects (entity, time, two-way), random effects, between and
+    first differences; clustered, two-way clustered or Driscoll-Kraay errors; Hausman test and
+    side-by-side comparison
+
+Built with [Streamlit](https://streamlit.io), [statsmodels](https://www.statsmodels.org) and
+[linearmodels](https://bashtage.github.io/linearmodels/).
+
+## Run it on your computer
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows  (macOS/Linux: source .venv/bin/activate)
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The site opens at http://localhost:8501.
+
+## Put it online (free)
+
+1. Push this folder to a GitHub repository.
+2. Go to [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, click
+   **Create app**, pick the repository, and set the main file to `app.py`.
+3. You get a public URL such as `https://econlab.streamlit.app`.
+
+Other hosts that run Python web apps (Render, Railway, Hugging Face Spaces) also work with
+`streamlit run app.py --server.port $PORT --server.address 0.0.0.0`.
+
+## Project layout
+
+```
+app.py              navigation and page setup
+views/              one file per page (home, data, explore, ols, unit_root, ardl, panel, methods)
+econlab/
+  worldbank.py      World Bank API client
+  data.py           the Dataset object, file reading/writing, variable transforms
+  models.py         all the econometrics (no Streamlit code, so it is easy to test)
+  ui.py             shared page helpers and styling
+tests/              checks that each estimator recovers known values from simulated data
+.streamlit/         theme and server settings
+```
+
+## Tests
+
+```bash
+pip install pytest
+pytest
+```
+
+## Data and licence
+
+World Bank data are under [CC BY 4.0](https://datacatalog.worldbank.org/public-licenses):
+cite *World Bank, World Development Indicators*. Uploaded files stay in the visitor's session
+and are not saved.

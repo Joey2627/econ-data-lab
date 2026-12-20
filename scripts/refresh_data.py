@@ -1,0 +1,102 @@
+"""Refresh the stored World Bank data: snapshot, country list, indicator catalog.
+
+    python scripts/refresh_data.py                 # downloads the WDI bulk file (~300 MB)
+    python scripts/refresh_data.py path/to/WDI_CSV.zip
+
+Run weekly by .github/workflows/refresh-data.yml. The snapshot comes from the
+WDI bulk file, which is far more reliable than the API; the API is only a
+fallback. Anything that fails keeps its previous copy, so a bad day at the
+World Bank never empties the site.
+"""
+
+import datetime as dt
+import sys
+import tempfile
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from econlab import worldbank as wb  # noqa: E402
+
+
+def lists(failures: list):
+    for name, download, path in (("countries", wb.download_countries, wb.COUNTRIES_FILE),
+                                 ("indicator catalog", wb.download_indicator_catalog,
+                                  wb.CATALOG_FILE)):
+        try:
+            download().to_csv(path, index=False)
+            print(f"{name}: saved {path.name}")
+        except Exception as err:
+            failures.append(name)
+            print(f"{name}: failed ({err}); keeping the old file")
+
+
+def from_bulk(zip_arg: str | None) -> pd.DataFrame | None:
+    try:
+        if zip_arg:
+            return wb.snapshot_from_bulk(Path(zip_arg))
+        with tempfile.TemporaryDirectory() as tmp:
+            print("Downloading the WDI bulk file ...")
+            path = wb.download_bulk(Path(tmp) / "WDI_CSV.zip")
+            return wb.snapshot_from_bulk(path)
+    except Exception as err:
+        print(f"Bulk file failed ({err}); falling back to the API.")
+        return None
+
+
+def from_api(codes: list[str], failures: list) -> list[pd.DataFrame]:
+    frames = []
+    for code in codes:
+        try:
+            frames.append(wb.build_snapshot(indicators=[code]))
+        except Exception as err:
+            failures.append(code)
+            print(f"  {code}: failed ({err})")
+    return frames
+
+
+def main() -> int:
+    wb.DATA_DIR.mkdir(exist_ok=True)
+    failures: list[str] = []
+    lists(failures)
+
+    codes = list(wb.POPULAR_INDICATORS)
+    bulk = from_bulk(sys.argv[1] if len(sys.argv) > 1 else None)
+    frames = [bulk] if bulk is not None else []
+    got = set(bulk["indicator"].unique()) if bulk is not None else set()
+    missing = [c for c in codes if c not in got]
+    if missing:
+        print(f"{len(missing)} indicator(s) not in the bulk file; trying the API.")
+        frames += from_api(missing, failures)
+
+    old = wb.load_snapshot()
+    if old is not None:  # keep old rows for anything we could not get this time
+        have = set().union(*[set(f["indicator"].astype(str).unique()) for f in frames]) if frames else set()
+        kept = old[old["indicator"].astype(str).isin([c for c in codes if c not in have])]
+        if len(kept):
+            print(f"Keeping old data for {kept['indicator'].nunique()} indicator(s).")
+            frames.append(kept)
+    if not frames:
+        print("Nothing downloaded; snapshot unchanged.")
+        return 1
+
+    snap = pd.concat([f.astype({"iso3": str, "country": str, "indicator": str,
+                                "indicator_name": str}) for f in frames], ignore_index=True)
+    snap = snap.dropna(subset=["value"]).drop_duplicates(["iso3", "indicator", "year"])
+    for c in ("iso3", "country", "indicator", "indicator_name"):
+        snap[c] = snap[c].astype("category")
+    snap["year"] = snap["year"].astype("int16")
+    snap = snap.sort_values(["indicator", "iso3", "year"]).reset_index(drop=True)
+    snap.to_parquet(wb.SNAPSHOT, index=False, compression="zstd")
+    wb.SNAPSHOT.with_suffix(".txt").write_text(dt.date.today().isoformat(), encoding="utf-8")
+    size = wb.SNAPSHOT.stat().st_size / 1e6
+    print(f"snapshot: {len(snap):,} rows, {snap['indicator'].nunique()} of {len(codes)} "
+          f"indicators, {size:.1f} MB")
+    if failures:
+        print("Failed this time (old data kept where there was any):", ", ".join(failures))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -146,3 +146,34 @@ def test_worldbank_parsing():
     assert labels == {"A.B": "Thing"}
     assert list(wide.columns) == ["country", "iso3", "year", "A.B"]
     assert len(wide) == 1  # the all-missing year is dropped
+
+
+def test_snapshot_filtering(tmp_path):
+    from econlab import worldbank as wb
+    long = pd.DataFrame({
+        "iso3": ["GHA", "GHA", "NGA", "NGA"], "country": ["Ghana", "Ghana", "Nigeria", "Nigeria"],
+        "indicator": ["A", "B", "A", "A"], "indicator_name": ["Aa", "Bb", "Aa", "Aa"],
+        "year": [2000, 2000, 2000, 2010], "value": [1.0, 2.0, 3.0, 4.0]})
+    for c in ("iso3", "country", "indicator", "indicator_name"):
+        long[c] = long[c].astype("category")
+    path = tmp_path / "snap.parquet"
+    long.to_parquet(path)
+    snap = wb.load_snapshot(path)
+    got = wb.from_snapshot(snap, ["NGA"], ["A"], 1990, 2005)
+    assert got["value"].tolist() == [3.0]
+    wide, labels = wb.to_wide(wb.from_snapshot(snap, ["all"], ["A", "B"], 1990, 2020))
+    assert labels == {"A": "Aa", "B": "Bb"}
+    assert len(wide) == 3 and wide["year"].dtype.kind == "i"
+
+
+def test_api_retries_then_explains(monkeypatch):
+    from econlab import worldbank as wb
+
+    class R:
+        status_code = 502
+    calls = []
+    monkeypatch.setattr(wb.requests, "get", lambda *a, **k: calls.append(1) or R())
+    monkeypatch.setattr(wb.time, "sleep", lambda s: None)
+    with pytest.raises(wb.WorldBankError, match="not responding"):
+        wb.fetch_indicator(["GHA"], "X", 2000, 2001)
+    assert len(calls) == wb.RETRIES

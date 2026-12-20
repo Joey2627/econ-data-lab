@@ -1,4 +1,5 @@
 import datetime as dt
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import pandas as pd
 import streamlit as st
@@ -57,19 +58,53 @@ def catalog() -> pd.DataFrame:
     return wb.fetch_indicator_catalog()
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
-def download(codes: tuple, indicators: tuple, start: int, end: int) -> pd.DataFrame:
-    return wb.fetch_wdi(list(codes), list(indicators), start, end)
+@st.cache_resource(show_spinner=False)
+def snapshot():
+    """Loaded once per server and shared by every visitor."""
+    return wb.load_snapshot()
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=500)
+def live_indicator(codes: tuple, code: str, start: int, end: int) -> pd.DataFrame:
+    """One indicator from the API, cached on its own so changing the selection
+    only downloads what is new."""
+    return wb.fetch_indicator(list(codes), code, start, end)
+
+
+def get_long(codes, indicators, start, end) -> pd.DataFrame:
+    snap = snapshot()
+    stored = set(snap["indicator"].cat.categories) if snap is not None else set()
+    local = [c for c in indicators if c in stored]
+    remote = [c for c in indicators if c not in stored]
+    frames = [wb.from_snapshot(snap, list(codes), local, start, end)] if local else []
+    if remote:
+        bar = st.progress(0.0, text=f"Downloading {len(remote)} indicator(s) from the World Bank...")
+        done = 0
+        with ThreadPoolExecutor(min(6, len(remote))) as ex:
+            futures = {ex.submit(live_indicator, tuple(codes), c, start, end): c for c in remote}
+            errors = []
+            for f in as_completed(futures):
+                done += 1
+                bar.progress(done / len(remote), text=f"Downloaded {done} of {len(remote)}")
+                try:
+                    frames.append(f.result())
+                except Exception as err:
+                    errors.append(str(err))
+        bar.empty()
+        if errors:
+            st.warning("Some indicators could not be downloaded:\n\n- " + "\n- ".join(errors))
+    if not frames:
+        raise wb.WorldBankError("Nothing could be loaded.")
+    return pd.concat(frames, ignore_index=True)
 
 
 def load_wdi(codes, indicators, start, end, source):
-    with st.spinner("Downloading from the World Bank (this can take a moment)..."):
-        try:
-            long = download(tuple(codes), tuple(indicators), start, end)
-        except Exception as err:
-            st.error(f"The download failed: {err}")
-            return
-    if long["value"].notna().sum() == 0:
+    try:
+        long = get_long(codes, indicators, start, end)
+    except Exception as err:
+        st.error(f"The download failed: {err}")
+        return
+    if long.empty or long["value"].notna().sum() == 0:
         st.warning("The World Bank returned no values for that selection. Try other years "
                    "or indicators.")
         return
@@ -122,10 +157,18 @@ with tab_wb:
         ind_names, ind_opts = dict(wb.POPULAR_INDICATORS), list(wb.POPULAR_INDICATORS)
     ind_names = {**wb.POPULAR_INDICATORS, **ind_names}
 
+    snap = snapshot()
+    instant = set(snap["indicator"].cat.categories) if snap is not None else set()
     chosen = st.multiselect("Indicators (popular ones first; type to search all of WDI)", ind_opts,
                             key="wb_indicators",
-                            format_func=lambda c: f"{ind_names.get(c, c)}  ·  {c}",
+                            format_func=lambda c: f"{'⚡ ' if c in instant else ''}"
+                                                  f"{ind_names.get(c, c)}  ·  {c}",
                             placeholder="e.g. GDP growth, inflation, remittances")
+    if instant:
+        asof = wb.snapshot_date()
+        st.caption(f"⚡ = stored on this site, loads instantly"
+                   + (f" (World Bank data as of {asof})" if asof else "")
+                   + ". Others are downloaded live from the World Bank and can be slower.")
     extra = st.text_input("Other WDI codes (optional, comma-separated)",
                           placeholder="e.g. SI.POV.GINI, EG.ELC.ACCS.ZS")
     years = st.slider("Years", 1960, THIS_YEAR, (1990, THIS_YEAR - 1))

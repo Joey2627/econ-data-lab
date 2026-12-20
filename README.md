@@ -40,6 +40,18 @@ The site opens at http://localhost:8501.
 Other hosts that run Python web apps (Render, Railway, Hugging Face Spaces) also work with
 `streamlit run app.py --server.port $PORT --server.address 0.0.0.0`.
 
+## Where the World Bank data comes from
+
+The World Bank API is often slow and sometimes down, so the site keeps a **snapshot** of the
+~45 most-used indicators for every economy in `data/wdi_snapshot.parquet`, along with the
+country list and indicator catalog. These load instantly (marked ⚡ on the site). Other
+indicators are downloaded live, in parallel, and cached for a day.
+
+A GitHub Action (`.github/workflows/refresh-data.yml`) refreshes the snapshot every Monday
+and commits it, and Streamlit Cloud then redeploys automatically. To refresh by hand, run
+`python scripts/refresh_data.py`, or click **Run workflow** under the repo's **Actions** tab.
+To store more indicators, add their codes to `POPULAR_INDICATORS` in `econlab/worldbank.py`.
+
 ## Project layout
 
 ```
@@ -50,6 +62,8 @@ econlab/
   data.py           the Dataset object, file reading/writing, variable transforms
   models.py         all the econometrics (no Streamlit code, so it is easy to test)
   ui.py             shared page helpers and styling
+scripts/            refresh_data.py: rebuilds the stored World Bank data
+data/               the stored snapshot, country list and indicator catalog
 tests/              checks that each estimator recovers known values from simulated data
 .streamlit/         theme and server settings
 ```

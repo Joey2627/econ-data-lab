@@ -16,13 +16,21 @@ pages = {
     "": [st.Page("views/home.py", title="Home", icon=":material/home:", default=True)],
     "Data": [
         st.Page("views/data.py", title="Get data", icon=":material/database:"),
+        st.Page("views/clean.py", title="Clean data", icon=":material/cleaning_services:"),
         st.Page("views/explore.py", title="Explore", icon=":material/monitoring:"),
     ],
-    "Econometrics": [
+    "Regression": [
         st.Page("views/ols.py", title="OLS regression", icon=":material/functions:"),
+        st.Page("views/iv.py", title="IV / 2SLS", icon=":material/alt_route:"),
+        st.Page("views/quantile.py", title="Quantile regression", icon=":material/stacked_bar_chart:"),
+        st.Page("views/panel.py", title="Panel data", icon=":material/grid_on:"),
+        st.Page("views/did.py", title="Difference-in-differences", icon=":material/compare_arrows:"),
+    ],
+    "Time series": [
         st.Page("views/unit_root.py", title="Unit-root tests", icon=":material/timeline:"),
         st.Page("views/ardl.py", title="ARDL and bounds test", icon=":material/stacked_line_chart:"),
-        st.Page("views/panel.py", title="Panel data", icon=":material/grid_on:"),
+        st.Page("views/var.py", title="VAR and Granger", icon=":material/hub:"),
+        st.Page("views/arima.py", title="ARIMA forecasting", icon=":material/trending_up:"),
     ],
     "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:")],
 }

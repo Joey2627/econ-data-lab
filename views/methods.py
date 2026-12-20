@@ -8,12 +8,16 @@ ui.header("Methods guide", "What each tool does, when to use it, and how to read
 st.markdown(r"""
 ### Choosing a method
 
-| Your data | Your variables | Use |
-|---|---|---|
-| Cross-section, or a relationship in levels | any | **OLS** |
-| One time series | mix of I(0) and I(1), none I(2) | **ARDL + bounds test** |
-| One time series | all I(0) | OLS (with Newey-West errors) or ARDL |
-| Many units over time | any | **Panel models** |
+| Your question | Use |
+|---|---|
+| How is y related to x (cross-section, or levels)? | **OLS** |
+| x is endogenous (reverse causality, omitted variables) and you have an instrument | **IV / 2SLS** |
+| Does the effect differ for low vs high values of y? | **Quantile regression** |
+| Many units over time, with unobserved unit differences | **Panel models** |
+| What did a policy or shock do to the units it hit? | **Difference-in-differences** |
+| Long-run relationship, mix of I(0) and I(1) variables | **ARDL + bounds test** |
+| Several series that drive each other | **VAR, Granger causality, Johansen** |
+| Forecast one series from its own past | **ARIMA** |
 
 Run the **unit-root tests** first: they tell you whether ARDL is appropriate and whether a
 regression in levels risks being spurious.
@@ -76,6 +80,60 @@ $y_{it} = \alpha_i + \lambda_t + \beta' x_{it} + \varepsilon_{it}$
 - **Hausman test.** H0: random effects is consistent. Rejecting favors fixed effects.
 - **Standard errors.** *Clustered by entity* is the standard choice. *Driscoll-Kraay* is robust
   to correlation across units, for example common shocks hitting all countries in the same year.
+
+### IV / 2SLS
+When a regressor is correlated with the error (reverse causality, omitted variables,
+measurement error), OLS is biased. An **instrument** Z must (1) move the endogenous x
+(*relevance*), and (2) affect y only through x (*exclusion*).
+- **First-stage F** below 10 signals weak instruments, and then 2SLS is unreliable.
+- **Wu-Hausman** H0: x is exogenous. Rejecting means OLS is inconsistent, so use IV.
+- **Sargan / Wooldridge** (only with more instruments than endogenous regressors). H0: all
+  instruments are valid. Relevance can be tested; exclusion must be argued from economics.
+
+### Quantile regression
+Estimates the effect of x on the q-th quantile of y (Koenker & Bassett 1978). If coefficients
+differ across quantiles, x matters more for some parts of the distribution, for example
+remittances helping the poorest households most. It is robust to outliers in y.
+
+### Difference-in-differences
+$\delta = (\bar y_{T,after} - \bar y_{T,before}) - (\bar y_{C,after} - \bar y_{C,before})$
+- **Classic 2×2**: $y = a + b\,treated + c\,post + \delta\,(treated \times post)$.
+- **Two-way fixed effects**: unit and period effects plus the treatment dummy $D_{it}$, which
+  allows treatment to start at different times.
+- **Key assumption: parallel trends.** Without treatment, both groups would have moved alike.
+  Check the trends chart, and check that the event-study coefficients before treatment are near
+  zero (their joint test should not reject).
+- With staggered timing and effects that change over time, two-way FE can be biased (Goodman-Bacon 2021);
+  use the event study to judge.
+- Standard errors are clustered by unit.
+
+### VAR, Granger causality and Johansen
+A VAR models each variable on lags of itself and of every other variable.
+- Use **stationary** series (differences or growth rates if they are I(1)), unless the
+  Johansen test finds cointegration.
+- **Granger causality**: x "Granger-causes" y if past x helps predict y beyond y's own past.
+  That is predictive, not structural, causality.
+- **Impulse responses** trace the effect of a one-standard-deviation shock over time. They use a
+  Cholesky ordering, so variables picked first can affect later ones immediately, but not vice versa.
+- **Variance decomposition**: the share of each variable's forecast uncertainty due to each shock.
+- **Johansen** (trace and max-eigenvalue): the number of cointegrating relationships among
+  I(1) variables. Rank 0 means none, so use a VAR in differences.
+
+### ARIMA forecasting
+ARIMA(p, d, q): p autoregressive lags, d differences, q moving-average terms. Automatic mode
+picks d with ADF tests and (p, q) by lowest AIC. Good residuals look like white noise: the
+Ljung-Box test should not reject. Forecast bands widen with the horizon. Forecasts assume the
+past pattern continues, so they say nothing about structural breaks.
+
+### Data cleaning
+- **Missing values**: interpolation fills gaps between known values only; carry-forward and
+  backward and mean or median fills are done within each unit, so countries never borrow from
+  each other. Filling changes your data, so report it.
+- **Outliers**: IQR rule (outside Q1 − k·IQR or Q3 + k·IQR, with k = 1.5 as standard) or z-score
+  (|z| > 3). Winsorizing clips extremes at chosen percentiles instead of deleting them.
+- **Balancing** keeps only units observed in every period, which some estimators and tests need.
+- **Dummies**: unit or year dummies, period dummies (e.g. a crisis), and threshold dummies.
+  Leaving one category out avoids the dummy-variable trap.
 
 ### Data sources
 World Bank, *World Development Indicators*, through the public API (CC BY 4.0). Please cite

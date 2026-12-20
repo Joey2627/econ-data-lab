@@ -111,7 +111,7 @@ with st.container(key="hero"):
 <span class="hero-pill"><i></i>Free · Open data · No sign-up</span>
 <div class="hero-h1">Economic data and econometrics, <span>in your browser.</span></div>
 <div class="hero-p">Pull 1,400+ World Bank indicators or bring your own data, then run OLS,
-unit-root tests, ARDL bounds tests and panel models, with publication-ready tables you can download.</div>
+IV, panel, difference-in-differences, ARDL, VAR and ARIMA models, with publication-ready tables you can download.</div>
 """, unsafe_allow_html=True)
         c1, c2, _ = st.columns([1, 1.15, 0.35])
         with c1:
@@ -139,7 +139,7 @@ st.markdown(f"""
   <div class="stat"><b>217<em>+</em></b><span>economies and regions</span></div>
   <div class="stat"><b>{n_ind:,}</b><span>World Bank indicators</span></div>
   <div class="stat"><b>65<em> yrs</em></b><span>of history, 1960 to today</span></div>
-  <div class="stat"><b>15<em>+</em></b><span>estimators and tests</span></div>
+  <div class="stat"><b>40<em>+</em></b><span>estimators and tests</span></div>
 </div>""", unsafe_allow_html=True)
 if ds is not None:
     ui.dataset_badge(ds)
@@ -152,25 +152,31 @@ st.markdown("""<div class="sec"><div class="eb">The toolkit</div><h2>Everything 
 
 TOOLS = [  # key, page, kicker, title, text, link label
     ("data", "views/data.py", "Data", "Get data",
-     "World Bank indicators for every country, or your CSV, Excel and Stata files. Download in any shape.",
-     "Get data"),
+     "World Bank indicators for every country, or your CSV, Excel and Stata files.", "Get data"),
+    ("clean", "views/clean.py", "Data", "Clean data",
+     "Missing values, outliers, filters, reshaping, duplicates and dummies, with undo.", "Clean your data"),
     ("explore", "views/explore.py", "Visualize", "Explore",
-     "Interactive time-series charts, scatter plots with fitted lines and correlation heatmaps.",
-     "Explore your data"),
+     "Interactive time-series charts, scatter plots and correlation heatmaps.", "Explore your data"),
     ("ols", "views/ols.py", "Regression", "OLS regression",
-     "Robust, Newey-West or clustered errors, with heteroskedasticity, normality and VIF checks.",
-     "Run a regression"),
-    ("unit_root", "views/unit_root.py", "Time series", "Unit-root tests",
-     "ADF, KPSS and Zivot-Andrews with breaks, plus Fisher-type panel unit-root tests.",
-     "Test for unit roots"),
-    ("ardl", "views/ardl.py", "Cointegration", "ARDL and bounds test",
-     "Automatic lags, the Pesaran-Shin-Smith bounds test, long-run effects and the ECM term.",
-     "Estimate an ARDL"),
+     "Robust, Newey-West or clustered errors with full diagnostics.", "Run a regression"),
+    ("iv", "views/iv.py", "Regression", "IV / 2SLS",
+     "Instruments for endogeneity, with first-stage F, Wu-Hausman and Sargan tests.", "Estimate IV / 2SLS"),
+    ("quantile", "views/quantile.py", "Regression", "Quantile regression",
+     "Effects at the bottom, middle and top of the distribution.", "Run quantile regression"),
     ("panel", "views/panel.py", "Panel data", "Panel models",
-     "Fixed and random effects, two-way FE, Driscoll-Kraay errors and the Hausman test.",
-     "Estimate a panel model"),
+     "Fixed and random effects, two-way FE, Driscoll-Kraay errors and Hausman.", "Estimate a panel model"),
+    ("did", "views/did.py", "Causal inference", "Difference-in-differences",
+     "Policy effects with two-way FE, event studies and a parallel-trends check.", "Estimate DiD"),
+    ("unit_root", "views/unit_root.py", "Time series", "Unit-root tests",
+     "ADF, KPSS, Zivot-Andrews with breaks, and panel unit-root tests.", "Test for unit roots"),
+    ("ardl", "views/ardl.py", "Cointegration", "ARDL and bounds test",
+     "Automatic lags, the bounds test, long-run effects and the ECM term.", "Estimate an ARDL"),
+    ("var", "views/var.py", "Time series", "VAR and Granger",
+     "Granger causality, impulse responses, variance decomposition, Johansen.", "Estimate a VAR"),
+    ("arima", "views/arima.py", "Forecasting", "ARIMA forecasting",
+     "Automatic model choice and forecasts with confidence bands.", "Make a forecast"),
 ]
-for row in (TOOLS[:3], TOOLS[3:]):
+for row in (TOOLS[0:3], TOOLS[3:6], TOOLS[6:9], TOOLS[9:12]):
     cols = st.columns(3, gap="medium")
     for col, (key, page, kicker, title, body, link) in zip(cols, row):
         with col, st.container(key=f"tool_{key}"):

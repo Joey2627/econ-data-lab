@@ -2,9 +2,9 @@ import streamlit as st
 
 from econlab import models, ui
 
-ui.setup()
 ui.header("Unit-root tests", "Is a series stationary? Test levels and first differences "
-          "to find each variable's order of integration.")
+          "to find each variable's order of integration.",
+          image="card_unit_root.png", eyebrow="Time series")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 

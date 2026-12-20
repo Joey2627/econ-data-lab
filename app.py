@@ -5,8 +5,12 @@ Run locally:  streamlit run app.py
 
 import streamlit as st
 
+from econlab import ui
+
 st.set_page_config(page_title="EconLab · Economic data and econometrics",
-                   page_icon=":material/query_stats:", layout="wide")
+                   page_icon="static/icon.svg", layout="wide")
+st.logo("static/logo.svg", icon_image="static/icon.svg", size="large")
+ui.setup()  # styles live in the app shell, so they persist while pages switch
 
 pages = {
     "": [st.Page("views/home.py", title="Home", icon=":material/home:", default=True)],

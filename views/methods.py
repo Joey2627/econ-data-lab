@@ -2,8 +2,8 @@ import streamlit as st
 
 from econlab import ui
 
-ui.setup()
-ui.header("Methods guide", "What each tool does, when to use it, and how to read the output.")
+ui.header("Methods guide", "What each tool does, when to use it, and how to read the output.",
+          image="card_ols.png", eyebrow="Reference")
 
 st.markdown(r"""
 ### Choosing a method

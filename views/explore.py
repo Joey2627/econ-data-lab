@@ -3,12 +3,12 @@ import streamlit as st
 
 from econlab import ui
 
-ui.setup()
-ui.header("Explore", "See your data before you model it.")
+ui.header("Explore", "See your data before you model it.",
+          image="card_explore.png", eyebrow="Visualize")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 
-TEMPLATE = "simple_white"
+TEMPLATE = ui.TEMPLATE
 tab_t, tab_s, tab_c = st.tabs(["Over time", "Scatter", "Correlations"])
 
 with tab_t:

@@ -2,8 +2,8 @@ import streamlit as st
 
 from econlab import models, ui
 
-ui.setup()
-ui.header("Panel data", "Many units observed over time: fixed effects, random effects and more.")
+ui.header("Panel data", "Many units observed over time: fixed effects, random effects and more.",
+          image="card_panel.png", eyebrow="Panel data")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 
@@ -61,12 +61,12 @@ if saved and saved[0] == "fit":
     st.subheader(models.PANEL_MODELS[m])
     st.caption(f"{out.nobs:,} observations · {out.entities} {ds.entity} units · {out.periods} periods · "
                f"{models.PANEL_COV[c]} standard errors")
-    c1, c2 = st.columns([2, 1])
-    with c1:
-        ui.show_coefs(out.table, ds.labels)
-        if m in ("fe", "twfe", "te"):
-            st.caption("The constant is the average of the fixed effects (as in Stata's xtreg, fe).")
-    with c2:
+    ui.stat_tiles(out.stats, ["Observations", "R-squared (within)", "R-squared (overall)",
+                              "Prob (F statistic)"])
+    ui.show_coefs(out.table, ds.labels)
+    if m in ("fe", "twfe", "te") and "const" in out.table.index:
+        st.caption("The constant is the average of the fixed effects (as in Stata's xtreg, fe).")
+    with st.expander("All model statistics"):
         ui.show_stats(out.stats)
     if "Prob (poolability F)" in out.stats.index:
         p = out.stats.loc["Prob (poolability F)", "Value"]

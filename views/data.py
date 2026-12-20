@@ -9,9 +9,9 @@ from econlab import worldbank as wb
 from econlab.data import (TRANSFORMS, Dataset, prepare, read_table, to_csv_bytes,
                           to_excel_bytes, to_long, transform)
 
-ui.setup()
 ui.header("Get data", "Pull indicators from the World Bank, or upload your own file. "
-          "Everything you load can be downloaded again.")
+          "Everything you load can be downloaded again.",
+          image="card_data.png", eyebrow="Data")
 
 THIS_YEAR = dt.date.today().year
 

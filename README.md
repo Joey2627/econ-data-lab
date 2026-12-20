@@ -52,6 +52,22 @@ and commits it, and Streamlit Cloud then redeploys automatically. To refresh by 
 `python scripts/refresh_data.py`, or click **Run workflow** under the repo's **Actions** tab.
 To store more indicators, add their codes to `POPULAR_INDICATORS` in `econlab/worldbank.py`.
 
+## Design, pictures and video
+
+Every visual on the site is drawn from real World Bank data, so there are no licensing issues:
+the hero video (income vs life expectancy for every country, 1970 to today), the card images,
+and the logo. They live in `static/`. To regenerate them after a data refresh:
+
+```bash
+pip install matplotlib imageio-ffmpeg
+python scripts/make_assets.py
+```
+
+**Use your own photo in the home-page banner:** add `static/photo_hero.jpg` (or `.png`/`.webp`,
+ideally at least 1600 px wide). It appears behind the headline under a navy overlay, so the
+text stays readable. Use only photos you own or that are licensed for reuse (for example,
+Unsplash or Pexels).
+
 ## Project layout
 
 ```
@@ -62,7 +78,8 @@ econlab/
   data.py           the Dataset object, file reading/writing, variable transforms
   models.py         all the econometrics (no Streamlit code, so it is easy to test)
   ui.py             shared page helpers and styling
-scripts/            refresh_data.py: rebuilds the stored World Bank data
+scripts/            refresh_data.py (stored data) and make_assets.py (video, images, logo)
+static/             the video, images and logo, served at app/static/
 data/               the stored snapshot, country list and indicator catalog
 tests/              checks that each estimator recovers known values from simulated data
 .streamlit/         theme and server settings

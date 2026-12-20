@@ -3,8 +3,8 @@ import streamlit as st
 
 from econlab import models, ui
 
-ui.setup()
-ui.header("OLS regression", "Ordinary least squares with robust inference and diagnostics.")
+ui.header("OLS regression", "Ordinary least squares with robust inference and diagnostics.",
+          image="card_ols.png", eyebrow="Regression")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 
@@ -52,10 +52,9 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     st.subheader(f"{ds.labels.get(y, y)}")
     st.caption(f"{out.nobs:,} observations · {cov_label} standard errors"
                + (f" · sample: {sample}" if sample != "All" else ""))
-    c1, c2 = st.columns([2, 1])
-    with c1:
-        ui.show_coefs(out.table, ds.labels)
-    with c2:
+    ui.stat_tiles(out.stats, ["Observations", "R-squared", "Adjusted R-squared", "Prob (F statistic)"])
+    ui.show_coefs(out.table, ds.labels)
+    with st.expander("All model statistics"):
         ui.show_stats(out.stats)
 
     st.markdown("**Diagnostics**")
@@ -69,11 +68,11 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
         res = out.result
         c1, c2 = st.columns(2)
         f1 = px.scatter(x=res.fittedvalues, y=res.resid, labels={"x": "Fitted", "y": "Residual"},
-                        template="simple_white", title="Residuals vs fitted")
+                        template=ui.TEMPLATE, title="Residuals vs fitted")
         f1.add_hline(y=0, line_dash="dot")
         c1.plotly_chart(f1, width="stretch")
         f2 = px.histogram(x=res.resid, nbins=30, labels={"x": "Residual"},
-                          template="simple_white", title="Residual distribution")
+                          template=ui.TEMPLATE, title="Residual distribution")
         c2.plotly_chart(f2, width="stretch")
 
     with st.expander("Full statsmodels output"):

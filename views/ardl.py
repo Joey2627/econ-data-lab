@@ -5,9 +5,9 @@ import streamlit as st
 from econlab import models, ui
 from econlab.data import gaps, longest_run
 
-ui.setup()
 ui.header("ARDL and bounds test", "Autoregressive distributed lag models for time series, "
-          "with the Pesaran-Shin-Smith (2001) bounds test for a long-run relationship.")
+          "with the Pesaran-Shin-Smith (2001) bounds test for a long-run relationship.",
+          image="card_ardl.png", eyebrow="Cointegration")
 ds = ui.require_dataset()
 ui.dataset_badge(ds)
 
@@ -129,7 +129,7 @@ if saved:
         fig.add_scatter(x=x, y=cs["CUSUM"], name="CUSUM", line=dict(color="#1f4e8c", width=2))
         fig.add_scatter(x=x, y=cs["upper"], name="5% bounds", line=dict(color="#c0392b", dash="dash"))
         fig.add_scatter(x=x, y=cs["lower"], showlegend=False, line=dict(color="#c0392b", dash="dash"))
-        fig.update_layout(template="simple_white", height=340, title="CUSUM stability test",
+        fig.update_layout(template=ui.TEMPLATE, height=340, title="CUSUM stability test",
                           margin=dict(t=40))
         st.plotly_chart(fig, width="stretch")
         inside = ((cs["CUSUM"] <= cs["upper"]) & (cs["CUSUM"] >= cs["lower"])).all()

@@ -128,6 +128,17 @@ div[data-testid="stVerticalBlock"] > div[data-testid="stVerticalBlockBorderWrapp
   border-top: 1px solid #D5F5EF; border-right: 1px solid #D5F5EF; border-bottom: 1px solid #D5F5EF;
 }}
 
+/* Interpretation card */
+[class*="st-key-interp"] {{
+  background: linear-gradient(180deg, #F0F9FF, #FFFFFF); border: 1px solid #CFE3F5;
+  border-left: 4px solid {NAVY2}; border-radius: 12px; padding: 1rem 1.2rem .4rem 1.2rem;
+  margin: .4rem 0 1.2rem 0;
+}}
+[class*="st-key-interp"] .el-interp-title {{
+  font-weight: 700; color: {NAVY}; font-size: 1.02rem; margin-bottom: .2rem;
+}}
+[class*="st-key-interp"] li {{ margin-bottom: .35rem; line-height: 1.5; }}
+
 /* Footer */
 .el-footer {{
   margin-top: 56px; padding: 28px 30px; border-radius: 18px; background: {NAVY}; color: #94A3B8;
@@ -157,6 +168,18 @@ def header(title: str, subtitle: str = "", image: str | None = None, eyebrow: st
 
 def verdict(text: str):
     st.markdown(f'<div class="el-verdict">{text}</div>', unsafe_allow_html=True)
+
+
+def interpretation(points: list[str], key: str = "main", title: str = "What the results mean"):
+    """Plain-language reading of the results, plus a paragraph to copy into a report."""
+    from econlab.interpret import as_paragraph
+    if not points:
+        return
+    with st.container(key=f"interp_{key}"):
+        st.markdown(f'<div class="el-interp-title">💡 {title}</div>', unsafe_allow_html=True)
+        st.markdown("\n".join(f"- {p}" for p in points))
+        with st.expander("Copy a write-up for your report"):
+            st.code(as_paragraph(points), language=None, wrap_lines=True)
 
 
 def card(title: str, body: str):

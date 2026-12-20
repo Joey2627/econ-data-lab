@@ -3,6 +3,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import interpret as interp
 from econlab import ui
 
 ui.header("Quantile regression", "How the effect of x changes across the distribution of y: "
@@ -47,6 +48,7 @@ if saved:
     fig.update_xaxes(title_text="Quantile of y", tickformat=".2f")
     fig.update_layout(height=380, margin=dict(t=50), legend=dict(orientation="h", y=-0.25))
     st.plotly_chart(fig, width="stretch")
+    ui.interpretation(interp.quantile(out, y, xs, ds.labels))
 
     tabs = st.tabs([f"q = {q:g}" for q in out.tables] + ["OLS"])
     for tab, (q, t) in zip(tabs, out.tables.items()):

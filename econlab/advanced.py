@@ -276,19 +276,26 @@ def event_study(d: pd.DataFrame, entity: str, time: str, y: str, controls: list[
                          "high": ci.loc[n, "upper"], "p-value": r.pvalues[n]})
     out = pd.DataFrame(rows).sort_values("k").reset_index(drop=True)
     pre = out[(out["k"] < -1) & out["p-value"].notna()]
-    out.attrs["pretrend_p"] = _joint_pre(r, [f"k={k}" for k in pre["k"]])
+    out.attrs["pretrend_p"] = _joint_pre(r, [f"k={k}" for k in pre["k"]], d[entity].nunique())
     return out
 
 
-def _joint_pre(res, names: list[str]) -> float:
-    """Wald test that all pre-treatment coefficients are zero (parallel pre-trends)."""
+def _joint_pre(res, names: list[str], clusters: int | None = None) -> float:
+    """Wald test that all pre-treatment coefficients are zero (parallel pre-trends).
+
+    With clustered errors the statistic is compared with F(q, G-1), as Stata does,
+    because the chi-squared version rejects too often when there are few clusters.
+    """
     names = [n for n in names if n in res.params.index]
     if not names:
         return np.nan
     b = res.params[names].values
     V = res.cov.loc[names, names].values
     stat = float(b @ np.linalg.pinv(V) @ b)
-    return float(stats.chi2.sf(stat, len(names)))
+    q = len(names)
+    if clusters and clusters > 1:
+        return float(stats.f.sf(stat / q, q, clusters - 1))
+    return float(stats.chi2.sf(stat, q))
 
 
 # --- VAR, Granger, impulse responses, Johansen ------------------------------------------

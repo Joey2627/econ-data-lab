@@ -4,6 +4,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import interpret as interp
 from econlab import ui
 from econlab.data import gaps, longest_run
 
@@ -78,6 +79,7 @@ if saved and saved[0] == "var":
     if not out.stable:
         st.warning("The VAR is not stable (a root lies on or outside the unit circle), so impulse "
                    "responses will not die out. Use differenced or stationary variables.")
+    ui.interpretation(interp.var(out, ds.labels))
 
     st.markdown("#### 1. Granger causality")
     g = out.granger.copy()
@@ -136,10 +138,7 @@ elif saved and saved[0] == "johansen":
     c1, c2 = st.columns(2)
     c1.metric("Cointegrating relationships (trace test, 5%)", rank)
     c2.metric("Observations", n)
-    ui.verdict("No cointegration: the variables do not share a long-run relationship." if rank == 0 else
-               f"{rank} cointegrating relationship(s): the variables move together in the long run, "
-               "so a VECM (or ARDL) in levels is appropriate." if rank < len(table) else
-               "Full rank: the variables look stationary in levels, so a VAR in levels is fine.")
+    ui.interpretation(interp.johansen(rank, len(table)), key="johansen")
     st.dataframe(ui.fmt_table(table, 3), hide_index=True, width="stretch")
     st.caption("Test each row from the top: the first row that is not rejected gives the rank. "
                "Use it on variables in levels that are I(1).")

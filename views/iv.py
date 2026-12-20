@@ -2,6 +2,7 @@ import pandas as pd
 import streamlit as st
 
 from econlab import advanced as adv
+from econlab import interpret as interp
 from econlab import ui
 
 ui.header("IV / 2SLS", "Instrumental variables for regressors that are endogenous: reverse "
@@ -31,17 +32,18 @@ if go:
     d = ds.df if sample == "All" else ds.df[ds.df[ds.entity] == sample]
     try:
         st.session_state["iv_out"] = (adv.iv2sls(d, y, endog, instr, exog, cov, ds.entity), y,
-                                      covs[cov])
+                                      covs[cov], endog, instr)
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("iv_out", None)
 
 saved = st.session_state.get("iv_out")
 if saved:
-    out, y, cov_label = saved
+    out, y, cov_label, endog_, instr_ = saved
     st.subheader(ds.labels.get(y, y))
     st.caption(f"{out.nobs:,} observations · {cov_label} standard errors")
     ui.stat_tiles(out.stats, ["Observations", "R-squared", "Adjusted R-squared", "Prob (Wald)"])
+    ui.interpretation(interp.iv(out, y, endog_, instr_, ds.labels))
 
     st.markdown("#### 1. First stage: are the instruments strong?")
     st.dataframe(ui.fmt_table(out.first_stage.rename(index=lambda i: ds.labels.get(i, i))),

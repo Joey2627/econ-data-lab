@@ -1,5 +1,6 @@
 import streamlit as st
 
+from econlab import interpret as interp
 from econlab import models, ui
 
 ui.header("Panel data", "Many units observed over time: fixed effects, random effects and more.",
@@ -63,16 +64,12 @@ if saved and saved[0] == "fit":
                f"{models.PANEL_COV[c]} standard errors")
     ui.stat_tiles(out.stats, ["Observations", "R-squared (within)", "R-squared (overall)",
                               "Prob (F statistic)"])
+    ui.interpretation(interp.panel(out, m, y, ds.labels, ds.entity or "unit"))
     ui.show_coefs(out.table, ds.labels)
     if m in ("fe", "twfe", "te") and "const" in out.table.index:
         st.caption("The constant is the average of the fixed effects (as in Stata's xtreg, fe).")
     with st.expander("All model statistics"):
         ui.show_stats(out.stats)
-    if "Prob (poolability F)" in out.stats.index:
-        p = out.stats.loc["Prob (poolability F)", "Value"]
-        ui.verdict("The fixed effects are jointly significant (poolability F test, p < 0.05): "
-                   "pooled OLS would be misspecified." if p < 0.05 else
-                   "The fixed effects are not jointly significant (p ≥ 0.05): pooled OLS may be adequate.")
     with st.expander("Full linearmodels output"):
         st.code(str(out.result.summary), language=None)
     ui.downloads("panel", {"Coefficients": out.table, "Model stats": out.stats},
@@ -85,9 +82,7 @@ elif saved and saved[0] == "hausman":
     c1.metric("χ² statistic", f"{h['statistic']:.3f}")
     c2.metric("Degrees of freedom", h["df"])
     c3.metric("p-value", f"{h['p-value']:.4f}")
-    ui.verdict(h["verdict"])
-    if h["note"]:
-        st.warning(h["note"])
+    ui.interpretation(interp.hausman(h), key="hausman")
     st.dataframe(ui.fmt_table(h["comparison"].rename(index=lambda i: ds.labels.get(i, i))),
                  width="stretch")
     st.caption("H0: the unit effects are uncorrelated with the regressors. Uses classical "

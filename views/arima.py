@@ -3,6 +3,7 @@ import streamlit as st
 from plotly.subplots import make_subplots
 
 from econlab import advanced as adv
+from econlab import interpret as interp
 from econlab import ui
 from econlab.data import gaps, longest_run
 
@@ -71,6 +72,7 @@ if saved:
                     name="Forecast", line=dict(color=ui.TEAL_DARK, width=3), mode="lines+markers")
     fig.update_layout(height=430, legend=dict(orientation="h", y=-0.15), margin=dict(t=20))
     st.plotly_chart(fig, width="stretch")
+    ui.interpretation(interp.arima(out, y, ds.labels, level))
 
     c1, c2 = st.columns([1, 1])
     with c1:

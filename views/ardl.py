@@ -2,6 +2,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from econlab import interpret as interp
 from econlab import models, ui
 from econlab.data import gaps, longest_run
 
@@ -78,6 +79,7 @@ if saved:
     st.subheader(f"{out.stats.loc['Model', 'Value']}: {lab(y)}" + (f" · {unit}" if unit else ""))
     st.caption(f"Sample {times[0]}–{times[-1]} · {out.stats.loc['Observations', 'Value']} observations "
                "used after lags")
+    ui.interpretation(interp.ardl(out, y, ds.labels))
 
     # Bounds test
     b = out.bounds

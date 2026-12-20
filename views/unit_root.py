@@ -1,5 +1,6 @@
 import streamlit as st
 
+from econlab import interpret as interp
 from econlab import models, ui
 
 ui.header("Unit-root tests", "Is a series stationary? Test levels and first differences "
@@ -58,6 +59,7 @@ if out and out[0] == "single" and mode == "Single series":
         st.caption(f"{ds.entity}: **{unit}**")
     st.subheader("Order of integration")
     st.dataframe(summary, hide_index=True, width="stretch")
+    ui.interpretation(interp.unit_root(summary, list(summary.columns[1:])))
     st.caption("I(0): stationary in levels. I(1): stationary after differencing once. "
                "ADF and Zivot-Andrews test H0 = unit root; KPSS tests H0 = stationary, "
                "so the tests can disagree. ARDL needs every variable to be I(0) or I(1), none I(2).")
@@ -75,10 +77,7 @@ elif out and out[0] == "panel" and mode != "Single series":
               f"p = {res['p-value (χ²)']:.4f}", delta_color="off")
     c3.metric("Choi Z", f"{res['Choi Z (inverse normal)']:.3f}",
               f"p = {res['p-value (Z)']:.4f}", delta_color="off")
-    if res["p-value (χ²)"] < 0.05:
-        ui.verdict("Reject H0 at 5%: at least some units are stationary.")
-    else:
-        ui.verdict("Cannot reject H0 at 5%: the series has a unit root in all units.")
+    ui.interpretation(interp.panel_unit_root(res, diff), key="panel_ur")
     st.caption("H0: every unit has a unit root. These Fisher-type tests (Maddala & Wu 1999; "
                "Choi 2001) combine unit-by-unit ADF p-values and allow unbalanced panels. "
                "They assume units are independent of each other.")

@@ -1,6 +1,7 @@
 import plotly.express as px
 import streamlit as st
 
+from econlab import interpret as interp
 from econlab import models, ui
 
 ui.header("OLS regression", "Ordinary least squares with robust inference and diagnostics.",
@@ -53,6 +54,8 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     st.caption(f"{out.nobs:,} observations · {cov_label} standard errors"
                + (f" · sample: {sample}" if sample != "All" else ""))
     ui.stat_tiles(out.stats, ["Observations", "R-squared", "Adjusted R-squared", "Prob (F statistic)"])
+    cov_key = next((k for k, v in models.COV_TYPES.items() if v == cov_label), "HC1")
+    ui.interpretation(interp.ols(out, y, ds.labels, cov_key))
     ui.show_coefs(out.table, ds.labels)
     with st.expander("All model statistics"):
         ui.show_stats(out.stats)

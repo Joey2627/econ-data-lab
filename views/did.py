@@ -3,6 +3,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from econlab import advanced as adv
+from econlab import interpret as interp
 from econlab import ui
 
 ui.header("Difference-in-differences", "The effect of a policy or shock: compare how treated "
@@ -65,12 +66,8 @@ if saved:
     c3.metric("p-value", "< 0.0001" if e["p-value"] < 1e-4 else f"{e['p-value']:.4f}")
     c4.metric("Treated / control units", f"{int(out.stats.loc['Treated units', 'Value'])} / "
                                          f"{int(out.stats.loc['Control units', 'Value'])}")
-    sig = e["p-value"] < 0.05
-    ui.verdict(f"Treatment {'raised' if e['Coefficient'] > 0 else 'lowered'} {lab} by "
-               f"<b>{abs(e['Coefficient']):.3g}</b> relative to the control group"
-               + (" and the effect is statistically significant at 5%." if sig else
-                  ", but the effect is <b>not</b> statistically significant at 5%.")
-               + " Standard errors are clustered by unit.")
+    ui.interpretation(interp.did(out, y, ds.time, ds.labels, ds.entity or "unit"))
+    st.caption("Standard errors are clustered by unit.")
 
     t = out.trends
     fig = go.Figure()

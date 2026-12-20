@@ -4,6 +4,7 @@ import streamlit as st
 
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import models, ui
 from econlab.data import gaps, longest_run
 
@@ -68,6 +69,8 @@ if go_btn:
     try:
         out = models.ardl(d, y, xs, int(maxlag), int(maxorder), ic, trend, case, fixed)
         st.session_state["ardl_out"] = (out, unit, note, list(d[ds.time]))
+        ui.record_model("ardl", f"ARDL: {ds.label(y)}" + (f" ({unit})" if unit else ""),
+                        cg.ardl_code(ds, unit, y, xs, maxlag, maxorder, ic, trend, case, fixed))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ardl_out", None)
@@ -150,6 +153,7 @@ if saved:
 
     bounds_table = crit.assign(F_statistic=b["F statistic"])
     ui.credibility("ardl", f"ARDL: {lab(y)}" + (f" ({unit})" if unit else ""), cred.ardl(out))
+    ui.pin_button("ardl", out, [{"depvar": y, "part": "long"}])
     ui.downloads("ardl", {"Long run": out.long_run, "Short run": out.table,
                           "Bounds test": bounds_table},
                  out.ardl.summary().as_text() + "\n\n" + out.uecm.summary().as_text())

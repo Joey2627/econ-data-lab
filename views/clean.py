@@ -3,6 +3,7 @@ import plotly.express as px
 import streamlit as st
 
 from econlab import cleaning as cl
+from econlab import codegen as cg
 from econlab import ui
 from econlab.data import Dataset, prepare
 
@@ -21,7 +22,7 @@ def apply(fn, *args, **kw):
         st.error(str(err))
         return
     hist.append((ds, msg))
-    ui.set_dataset(new)
+    ui.set_dataset(new, step=cg.step(fn, args, kw))
     st.session_state["clean_msg"] = msg
     st.rerun()
 
@@ -32,7 +33,7 @@ with top1:
 with top2:
     if st.button("Undo last step", icon=":material/undo:", disabled=not hist, width="stretch"):
         prev, msg = hist.pop()
-        ui.set_dataset(prev)
+        ui.set_dataset(prev, keep=True)
         st.session_state["clean_msg"] = f"Undone: {msg}"
         st.rerun()
 if st.session_state.get("clean_msg"):
@@ -188,7 +189,7 @@ with tabs[3]:
                 ent = ids[0]
                 new = Dataset(prepare(long, pname, ent), pname, ent, {}, ds.source)
                 hist.append((ds, f"Reshaped wide → long ({len(long):,} rows)."))
-                ui.set_dataset(new)
+                ui.set_dataset(new, step=cg.reshape_long_step(ids, vname, pname))
                 st.session_state["clean_msg"] = f"Reshaped wide → long: {len(long):,} rows."
                 st.rerun()
             except Exception as err:
@@ -207,7 +208,7 @@ with tabs[3]:
                 e = ds.entity if ds.entity in idx else None
                 new = Dataset(prepare(wide, t, e), t, e, {}, ds.source)
                 hist.append((ds, f"Reshaped long → wide ({wide.shape[1]} columns)."))
-                ui.set_dataset(new)
+                ui.set_dataset(new, step=cg.reshape_wide_step(idx, names, values, t, e))
                 st.session_state["clean_msg"] = f"Reshaped long → wide: {wide.shape[1]} columns."
                 st.rerun()
             except Exception as err:

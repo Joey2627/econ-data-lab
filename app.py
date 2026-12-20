@@ -36,6 +36,9 @@ pages = {
         st.Page("views/var.py", title="VAR and Granger", icon=":material/hub:"),
         st.Page("views/arima.py", title="ARIMA forecasting", icon=":material/trending_up:"),
     ],
+    "Publish": [
+        st.Page("views/publish.py", title="Tables, figures, replication", icon=":material/article:"),
+    ],
     "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:")],
 }
 

@@ -317,6 +317,40 @@ def credibility(kind: str, title: str, checks: list, robustness=None):
                      icon=":material/fact_check:")
 
 
+# --- reproducibility and publication ----------------------------------------------------
+
+PUBLISH_PAGE = "views/publish.py"
+
+
+def record_model(kind: str, title: str, code: str):
+    """Remember the code that produced the latest result of this kind, and on which data."""
+    ds = get_dataset()
+    st.session_state.setdefault("recipe_models", {})[kind] = {
+        "kind": kind, "title": title, "code": code,
+        "origin": (ds.origin or {}).get("id"), "steps": tuple(ds.steps)}
+
+
+def pin_button(kind: str, out, col_kwargs: list[dict]):
+    """'Add to publication table' for the result on screen."""
+    from econlab.publish import column_from
+    m = st.session_state.get("recipe_models", {}).get(kind)
+    if m is None:
+        return
+    ds = get_dataset()
+    pins = st.session_state.setdefault("pins", [])
+    c1, c2 = st.columns([1, 2], vertical_alignment="center")
+    if c1.button("Add to publication table", key=f"pin_{kind}", icon=":material/push_pin:",
+                 help="Collect models side by side in one journal-style table (LaTeX, Word, "
+                      "HTML) on the Publish page."):
+        cols = [column_from(kind, out, ds.labels, **kw) for kw in col_kwargs]
+        pins.append({**m, "cols": col_kwargs, "columns": cols})
+        st.toast(f"Added {len(cols)} column(s) to the publication table.", icon="📌")
+    n = sum(len(p["cols"]) for p in pins)
+    if n:
+        c2.page_link(PUBLISH_PAGE, label=f"Publication table: {n} column(s). Open Publish",
+                     icon=":material/article:")
+
+
 def card(title: str, body: str):
     st.markdown(f'<div class="el-card"><h4>{title}</h4><p>{body}</p></div>',
                 unsafe_allow_html=True)
@@ -334,7 +368,26 @@ def get_dataset() -> Dataset | None:
     return st.session_state.get("dataset")
 
 
-def set_dataset(ds: Dataset):
+def set_dataset(ds: Dataset, step: str | None = None, origin: dict | None = None,
+                keep: bool = False):
+    """Make `ds` the current data and keep track of how it was made.
+
+    origin: a fresh load (raw data, source, code to download it again); resets the steps.
+    step:   code for what turned the previous data into `ds`.
+    keep:   `ds` already carries its history (undo).
+    """
+    import dataclasses
+    import uuid
+    prev = get_dataset()
+    if origin is not None:
+        ds.origin = {**origin, "raw": ds.df.copy(), "id": uuid.uuid4().hex}
+        ds.steps = []
+    elif not keep:
+        if ds is prev:
+            ds = dataclasses.replace(ds)
+        ds.origin = prev.origin if prev is not None else None
+        ds.steps = [*(prev.steps if prev is not None else []),
+                    step or "# (a step EconLab could not record as code)"]
     st.session_state["dataset"] = ds
 
 

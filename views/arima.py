@@ -5,6 +5,7 @@ from plotly.subplots import make_subplots
 from econlab import advanced as adv
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import ui
 from econlab.data import gaps, longest_run
 
@@ -53,6 +54,8 @@ if go_btn:
         out = adv.arima(d0.set_index(ds.time)[y], order, int(maxp), int(maxq), steps=int(steps),
                         alpha=1 - level)
         st.session_state["ar_out"] = (out, y, unit, note, level)
+        ui.record_model("arima", f"ARIMA: {ds.label(y)}" + (f" ({unit})" if unit else ""),
+                        cg.arima_code(ds, unit, y, order, maxp, maxq, steps, 1 - level))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ar_out", None)
@@ -107,6 +110,7 @@ if saved:
         st.code(out.result.summary().as_text(), language=None)
     ui.credibility("arima", f"{out.stats.loc['Model', 'Value']}: {ds.label(y)}",
                    cred.arima(out, out.fitted["actual"], len(out.forecast)))
+    ui.pin_button("arima", out, [{"depvar": y}])
     ui.downloads("arima", {"Forecast": fc.set_index("period"), "Coefficients": out.table},
                  out.result.summary().as_text())
 

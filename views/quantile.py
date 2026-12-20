@@ -5,6 +5,7 @@ from plotly.subplots import make_subplots
 from econlab import advanced as adv
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import ui
 
 ui.header("Quantile regression", "How the effect of x changes across the distribution of y: "
@@ -24,6 +25,8 @@ if go_btn:
     ui.record_run("quantile")
     try:
         st.session_state["qr_out"] = (adv.quantile_reg(ds.df, y, xs, tuple(sorted(qs))), y, xs)
+        ui.record_model("quantile", f"Quantile regression: {ds.label(y)}",
+                        cg.quantile_code(ds, y, xs, tuple(sorted(qs))))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("qr_out", None)
@@ -62,6 +65,7 @@ if saved:
     with tabs[-1]:
         ui.show_coefs(out.ols, ds.labels)
     ui.credibility("quantile", f"Quantile regression: {ds.label(y)}", cred.quantile(out))
+    ui.pin_button("quantile", out, [{"depvar": y, "q": q} for q in out.tables])
     ui.downloads("quantile", {"Coefficients by quantile": w.set_index(["quantile", "variable"])})
 
 ui.footer()

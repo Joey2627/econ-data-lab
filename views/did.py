@@ -5,6 +5,7 @@ import streamlit as st
 from econlab import advanced as adv
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import ui
 
 ui.header("Difference-in-differences", "The effect of a policy or shock: compare how treated "
@@ -53,6 +54,8 @@ if go_btn:
     try:
         st.session_state["did_out"] = (adv.did(ds.df, ds.entity, ds.time, y, controls, treated,
                                                start, tcol, method, window), y)
+        ui.record_model("did", f"Difference-in-differences: {ds.label(y)}",
+                        cg.did_code(ds, y, controls, treated, start, tcol, method, window))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("did_out", None)
@@ -120,6 +123,7 @@ if saved:
     if out.event is not None:
         tables["Event study"] = out.event.set_index("k")
     ui.credibility("did", f"Difference-in-differences: {lab}", cred.did(out))
+    ui.pin_button("did", out, [{"depvar": y, "entity": ds.entity, "time": ds.time}])
     ui.downloads("did", tables)
 
 ui.footer()

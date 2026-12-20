@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "econlab"
+version = "1.0.0"
+description = "EconLab: economic data, cleaning and econometrics (the engine behind the EconLab web app)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "pandas>=2.2",
+    "numpy>=1.26",
+    "scipy>=1.11",
+    "statsmodels>=0.14.2",
+    "linearmodels>=6.0",
+    "requests>=2.31",
+    "openpyxl>=3.1",
+    "pyarrow>=14",
+    "matplotlib>=3.8",
+    "python-docx>=1.1",
+]
+
+[project.urls]
+Homepage = "https://github.com/Joey2627/econ-data-lab"
+
+[tool.setuptools]
+packages = ["econlab"]

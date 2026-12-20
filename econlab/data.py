@@ -22,6 +22,10 @@ class Dataset:
     entity: str | None = None
     labels: dict[str, str] = field(default_factory=dict)
     source: str = ""
+    # Provenance, for the replication script: where the raw data came from and every
+    # step applied since, as code. Filled in by the app; ignored when comparing.
+    origin: dict | None = field(default=None, repr=False, compare=False)
+    steps: list = field(default_factory=list, repr=False, compare=False)
 
     @property
     def is_panel(self) -> bool:

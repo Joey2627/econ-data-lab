@@ -4,6 +4,7 @@ import streamlit as st
 from econlab import advanced as adv
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import ui
 
 ui.header("IV / 2SLS", "Instrumental variables for regressors that are endogenous: reverse "
@@ -36,6 +37,8 @@ if go:
     try:
         st.session_state["iv_out"] = (adv.iv2sls(d, y, endog, instr, exog, cov, ds.entity), y,
                                       covs[cov], endog, instr)
+        ui.record_model("iv", f"IV / 2SLS: {ds.label(y)}",
+                        cg.iv_code(ds, y, endog, instr, exog, cov, sample))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("iv_out", None)
@@ -75,6 +78,7 @@ if saved:
     with st.expander("Full linearmodels output"):
         st.code(str(out.result.summary), language=None)
     ui.credibility("iv", f"IV / 2SLS: {ds.label(y)}", cred.iv(out, len(instr_), len(endog_)))
+    ui.pin_button("iv", out, [{"depvar": y, "se_note": cov_label}])
     ui.downloads("iv2sls", {"Coefficients": out.table, "First stage": out.first_stage,
                             "Tests": out.tests.set_index("Test") if len(out.tests) else out.tests},
                  str(out.result.summary))

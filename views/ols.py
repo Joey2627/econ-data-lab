@@ -3,6 +3,7 @@ import streamlit as st
 
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import models, ui
 
 ui.header("OLS regression", "Ordinary least squares with robust inference and diagnostics.",
@@ -46,6 +47,8 @@ if go:
         st.session_state["ols_out"] = models.ols(d, y, xs, cov, hac or None,
                                                  groups=ds.entity, constant=constant)
         st.session_state["ols_meta"] = (y, xs, covs[cov], sample)
+        ui.record_model("ols", f"OLS: {ds.label(y)}",
+                        cg.ols_code(ds, y, xs, cov, hac, constant, sample, yrs))
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ols_out", None)
@@ -90,6 +93,7 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     ui.credibility("ols", f"OLS: {ds.label(y)}", cred.ols(out, cov_key, ds.is_panel),
                    robustness=lambda: cred.robustness_ols(ds.df.loc[out.data.index], y, xs, key,
                                                           cov_key, ds.entity, ds.time))
+    ui.pin_button("ols", out, [{"depvar": y, "se_note": cov_label}])
     ui.downloads("ols", {"Coefficients": out.table, "Model stats": out.stats,
                          "Diagnostics": out.diagnostics.set_index("Test")},
                  out.result.summary().as_text())

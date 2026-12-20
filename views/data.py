@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import pandas as pd
 import streamlit as st
 
+from econlab import codegen as cg
 from econlab import ui
 from econlab import worldbank as wb
 from econlab.data import (TRANSFORMS, Dataset, prepare, read_table, to_csv_bytes,
@@ -110,7 +111,10 @@ def load_wdi(codes, indicators, start, end, source):
         return
     wide, labels = wb.to_wide(long)
     empty = [c for c in labels if wide[c].notna().sum() == 0]
-    ui.set_dataset(Dataset(wide, time="year", entity="country", labels=labels, source=source))
+    ui.set_dataset(Dataset(wide, time="year", entity="country", labels=labels, source=source),
+                   origin={"source": f"World Bank, World Development Indicators ({source})",
+                           "time": "year", "entity": "country", "labels": labels,
+                           "fetch": cg.wdi_fetch(codes, indicators, start, end)})
     st.success(f"Loaded {len(wide):,} country-years and {len(labels)} indicators.")
     if empty:
         st.warning("No data for: " + ", ".join(labels[c] for c in empty))
@@ -216,7 +220,9 @@ with tab_up:
                 st.error("The time and unit columns must be different.")
             else:
                 df = prepare(raw, t_col, e_col)
-                ui.set_dataset(Dataset(df, time=t_col, entity=e_col, source=up.name))
+                ui.set_dataset(Dataset(df, time=t_col, entity=e_col, source=up.name),
+                               origin={"source": f"Uploaded file: {up.name}", "time": t_col,
+                                       "entity": e_col, "labels": {}, "fetch": None})
                 st.success(f"Loaded {up.name}: {len(df):,} rows.")
 
 # --- Examples ---------------------------------------------------------------------
@@ -275,14 +281,16 @@ with new:
             values, name, label = transform(ds, col, kind, int(k))
             df[name], labels[name] = values, label
             added.append(label)
-        ui.set_dataset(Dataset(df, ds.time, ds.entity, labels, ds.source))
+        ui.set_dataset(Dataset(df, ds.time, ds.entity, labels, ds.source),
+                       step="\n".join(cg.transform_step(col, kind, int(k)) for col in src))
         st.success("Added: " + "; ".join(added))
         st.rerun()
 
     drop = st.multiselect("Remove variables", ds.variables(), format_func=ds.label, key="tf_drop")
     if st.button("Remove", disabled=not drop):
         ui.set_dataset(Dataset(ds.df.drop(columns=drop), ds.time, ds.entity,
-                               {k: v for k, v in ds.labels.items() if k not in drop}, ds.source))
+                               {k: v for k, v in ds.labels.items() if k not in drop}, ds.source),
+                       step=cg.drop_step(drop))
         st.rerun()
 
 with dl:

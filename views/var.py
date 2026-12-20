@@ -6,6 +6,7 @@ from plotly.subplots import make_subplots
 from econlab import advanced as adv
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import ui
 from econlab.data import gaps, longest_run
 
@@ -58,6 +59,8 @@ try:
         d, note = series()
         st.session_state["var_out"] = ("var", adv.var_model(d, cols, int(maxlags), ic, int(fixed) or None,
                                                             trend, int(steps)), note, unit)
+        ui.record_model("var", "VAR" + (f" ({unit})" if unit else ""),
+                        cg.var_code(ds, unit, cols, maxlags, ic, fixed, trend, steps))
     if run_j:
         d, note = series()
         det = {"n": -1, "c": 0, "ct": 1}[trend]

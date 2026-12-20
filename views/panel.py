@@ -2,6 +2,7 @@ import streamlit as st
 
 from econlab import credibility as cred
 from econlab import interpret as interp
+from econlab import codegen as cg
 from econlab import models, ui
 
 ui.header("Panel data", "Many units observed over time: fixed effects, random effects and more.",
@@ -51,6 +52,8 @@ try:
         st.session_state["pn_spec"] = (y, xs, sample())
         st.session_state["pn_out"] = ("fit", models.panel(sample(), ds.entity, ds.time, y, xs, model, cov),
                                       model, cov)
+        ui.record_model("panel", f"Panel, {models.PANEL_MODELS[model].lower()}: {ds.label(y)}",
+                        cg.panel_code(ds, y, xs, model, cov, units, yrs))
     if run_h:
         st.session_state["pn_out"] = ("hausman", models.hausman(sample(), ds.entity, ds.time, y, xs))
     if run_c:
@@ -85,6 +88,8 @@ if saved and saved[0] == "fit":
                    robustness=(lambda: cred.robustness_panel(pdata, ds.entity, ds.time, py, pxs,
                                                              key, m, c))
                    if pdata is not None else None)
+    ui.pin_button("panel", out, [{"depvar": py, "model": m, "entity": ds.entity, "time": ds.time,
+                                  "se_note": models.PANEL_COV[c]}])
     ui.downloads("panel", {"Coefficients": out.table, "Model stats": out.stats},
                  str(out.result.summary))
 

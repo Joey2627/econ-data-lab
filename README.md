@@ -97,3 +97,25 @@ pytest
 World Bank data are under [CC BY 4.0](https://datacatalog.worldbank.org/public-licenses):
 cite *World Bank, World Development Indicators*. Uploaded files stay in the visitor's session
 and are not saved.
+
+## Publication outputs and replication
+
+The **Publish** page turns results into material for a paper:
+
+- **Regression tables**: click *Add to publication table* under any OLS, IV, quantile,
+  panel, difference-in-differences, ARDL or ARIMA result, then combine the models side by
+  side (like Stata's `esttab` or R's `stargazer`). Export LaTeX (booktabs), Word (.docx),
+  HTML, Markdown or CSV.
+- **Figures**: coefficient plots, event studies, impulse responses, forecasts, quantile
+  processes, CUSUM and data plots, in journal sizes, as PDF/SVG (vector) or 300–600 dpi PNG.
+- **Replication package**: a zip with the raw data, `analysis.py` (every preparation step
+  and model, in the order they were done), pinned requirements, a codebook, a README and all
+  outputs. Before download, the app runs the script from scratch and checks that it
+  reproduces the results on screen.
+
+The generated script installs this repository at the exact commit that produced the
+results, so `econlab` (the engine in `econlab/`) is pip-installable:
+
+```
+pip install "econlab @ git+https://github.com/Joey2627/econ-data-lab"
+```

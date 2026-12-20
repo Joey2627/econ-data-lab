@@ -55,7 +55,11 @@ if go_btn:
         st.session_state["did_out"] = (adv.did(ds.df, ds.entity, ds.time, y, controls, treated,
                                                start, tcol, method, window), y)
         ui.record_model("did", f"Difference-in-differences: {ds.label(y)}",
-                        cg.did_code(ds, y, controls, treated, start, tcol, method, window))
+                        cg.did_code(ds, y, controls, treated, start, tcol, method, window),
+                        spec={"y": y, "controls": controls, "method": method, "window": window,
+                              "entity": ds.entity, "time": ds.time},
+                        data=st.session_state["did_out"][0].data,
+                        out=st.session_state["did_out"][0])
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("did_out", None)

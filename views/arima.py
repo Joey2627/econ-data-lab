@@ -55,7 +55,11 @@ if go_btn:
                         alpha=1 - level)
         st.session_state["ar_out"] = (out, y, unit, note, level)
         ui.record_model("arima", f"ARIMA: {ds.label(y)}" + (f" ({unit})" if unit else ""),
-                        cg.arima_code(ds, unit, y, order, maxp, maxq, steps, 1 - level))
+                        cg.arima_code(ds, unit, y, order, maxp, maxq, steps, 1 - level),
+                        spec={"y": y, "order": [int(v) for v in out.order],
+                              "trend": "c" if out.order[1] == 0 else "t" if out.order[1] == 1 else "n",
+                              "steps": int(steps), "level": float(level), "time": ds.time},
+                        data=d0[[ds.time, y]], out=out)
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ar_out", None)

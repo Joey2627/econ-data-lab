@@ -48,7 +48,13 @@ if go:
                                                  groups=ds.entity, constant=constant)
         st.session_state["ols_meta"] = (y, xs, covs[cov], sample)
         ui.record_model("ols", f"OLS: {ds.label(y)}",
-                        cg.ols_code(ds, y, xs, cov, hac, constant, sample, yrs))
+                        cg.ols_code(ds, y, xs, cov, hac, constant, sample, yrs),
+                        spec={"y": y, "xs": xs, "cov": cov, "hac": hac, "constant": constant,
+                              "entity": ds.entity, "time": ds.time},
+                        data=d.loc[st.session_state["ols_out"].data.index,
+                                   list(dict.fromkeys([c for c in (ds.entity, ds.time) if c]
+                                                      + [y, *xs]))],
+                        out=st.session_state["ols_out"])
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ols_out", None)

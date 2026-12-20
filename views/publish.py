@@ -11,6 +11,7 @@ import streamlit as st
 from econlab import codegen as cg
 from econlab import figures as fg
 from econlab import publish as pb
+from econlab import statar
 from econlab import ui
 
 ui.header("Publish", "Journal-ready tables and figures, and a replication package with the data "
@@ -268,6 +269,8 @@ with tab_r:
         sha = cg.commit()
         code, notes = cg.script(ds, models_run, pins, spec if pins else None, ui.get_rq(),
                                 st.session_state.get("fig_style"))
+        sr_files, sr_skipped = statar.build({k: m for k, m in models_run.items() if cg._valid(m, ds)},
+                                            ds.labels, ui.get_rq())
         c1, c2, c3 = st.columns(3)
         c1.metric("Preparation steps", len(ds.steps))
         c2.metric("Models", sum(cg._valid(m, ds) for m in models_run.values()))
@@ -275,9 +278,11 @@ with tab_r:
         for n in notes:
             st.warning(n)
         st.markdown("The package contains the raw data, `analysis.py` (data preparation, every model "
-                    "and the publication outputs, in the order you did them), pinned package "
-                    "versions, a codebook and a README. **Build** runs the script from scratch and "
-                    "checks it reproduces your results before you download it.")
+                    "and the publication outputs, in the order you did them), **`analysis.do` for "
+                    "Stata and `analysis.R` for R** (the same models, on each model's exact "
+                    "estimation sample), pinned package versions, a codebook and a README. "
+                    "**Build** runs the Python script from scratch and checks it reproduces your "
+                    "results before you download it.")
         if st.button("Build and verify the replication package", type="primary",
                      icon=":material/inventory_2:"):
             raw = ds.origin["raw"]
@@ -299,6 +304,7 @@ with tab_r:
             if "output/analysis_data.csv" in outs:
                 files["data/analysis_data.csv"] = outs.pop("output/analysis_data.csv")
             files.update(outs)
+            files.update(sr_files)
             files["README.md"] = cg.readme(ds, ui.get_rq(), notes, list(files) + ["README.md"], sha)
             st.session_state["repl"] = {"zip": cg.package(files), "ok": ok, "log": log,
                                         "checks": checks, "files": sorted(files)}
@@ -320,9 +326,41 @@ with tab_r:
                                icon=":material/download:")
             with st.expander(f"Files in the package ({len(rp['files'])})"):
                 st.code("\n".join(f"replication/{f}" for f in rp["files"]), language=None)
-        st.markdown("##### analysis.py")
-        st.download_button("Download analysis.py only", code, "analysis.py", "text/x-python",
-                           icon=":material/code:")
-        st.code(code, language="python", line_numbers=True)
+        st.markdown("##### Code")
+        langs = [":material/code: Python"] + ([":material/data_object: Stata", ":material/functions: R"]
+                                               if sr_files else [])
+        tabs = st.tabs(langs)
+        with tabs[0]:
+            st.download_button("Download analysis.py", code, "analysis.py", "text/x-python",
+                               icon=":material/download:")
+            st.code(code, language="python", line_numbers=True)
+        if sr_files:
+            data_zip = cg.package({k: v for k, v in sr_files.items()})
+            with tabs[1]:
+                st.caption("Built-in Stata commands where possible (regress, xtreg, ivregress, qreg, "
+                           "var, arima); reghdfe, xtscc, ardl and estout are installed from SSC only "
+                           "when a model needs them. Coefficients match EconLab's; standard errors "
+                           "can differ slightly where Stata applies other small-sample corrections, "
+                           "as noted in the code.")
+                c1, c2 = st.columns(2)
+                c1.download_button("Download analysis.do", sr_files["analysis.do"], "analysis.do",
+                                   "text/plain", icon=":material/download:", width="stretch")
+                c2.download_button("Do-file, R script and model data (.zip)", data_zip,
+                                   "stata_r_code.zip", "application/zip",
+                                   icon=":material/folder_zip:", width="stretch")
+                st.code(sr_files["analysis.do"], language="stata", line_numbers=True)
+            with tabs[2]:
+                st.caption("Uses lm + sandwich/lmtest, fixest, plm, ivreg, quantreg, ARDL, vars and "
+                           "forecast; missing packages are installed on first run.")
+                c1, c2 = st.columns(2)
+                c1.download_button("Download analysis.R", sr_files["analysis.R"], "analysis.R",
+                                   "text/plain", icon=":material/download:", width="stretch")
+                c2.download_button("Do-file, R script and model data (.zip)", data_zip,
+                                   "stata_r_code.zip", "application/zip", key="sr_zip_r",
+                                   icon=":material/folder_zip:", width="stretch")
+                st.code(sr_files["analysis.R"], language="r", line_numbers=True)
+        if sr_skipped:
+            st.caption("Not in the Stata/R code (estimated before this feature; re-run to include): "
+                       + "; ".join(sr_skipped))
 
 ui.footer()

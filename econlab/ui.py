@@ -322,11 +322,20 @@ def credibility(kind: str, title: str, checks: list, robustness=None):
 PUBLISH_PAGE = "views/publish.py"
 
 
-def record_model(kind: str, title: str, code: str):
-    """Remember the code that produced the latest result of this kind, and on which data."""
+def record_model(kind: str, title: str, code: str, spec: dict | None = None,
+                 data=None, out=None):
+    """Remember how the latest result of this kind was produced, and on which data.
+
+    code: Python block for the replication script. spec + data: what the Stata and R
+    versions need (settings and the exact estimation sample). out: the result, whose
+    estimates are printed next to the Stata/R code for checking.
+    """
+    from econlab.statar import reference
     ds = get_dataset()
+    if spec is not None and out is not None:
+        spec = {**spec, "ref": reference(kind, out), "nobs": getattr(out, "nobs", None)}
     st.session_state.setdefault("recipe_models", {})[kind] = {
-        "kind": kind, "title": title, "code": code,
+        "kind": kind, "title": title, "code": code, "spec": spec, "data": data,
         "origin": (ds.origin or {}).get("id"), "steps": tuple(ds.steps)}
 
 

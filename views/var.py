@@ -60,7 +60,10 @@ try:
         st.session_state["var_out"] = ("var", adv.var_model(d, cols, int(maxlags), ic, int(fixed) or None,
                                                             trend, int(steps)), note, unit)
         ui.record_model("var", "VAR" + (f" ({unit})" if unit else ""),
-                        cg.var_code(ds, unit, cols, maxlags, ic, fixed, trend, steps))
+                        cg.var_code(ds, unit, cols, maxlags, ic, fixed, trend, steps),
+                        spec={"cols": cols, "lag": int(st.session_state["var_out"][1].lag),
+                              "trend": trend, "steps": int(steps), "time": ds.time},
+                        data=d[[ds.time, *cols]], out=st.session_state["var_out"][1])
     if run_j:
         d, note = series()
         det = {"n": -1, "c": 0, "ct": 1}[trend]

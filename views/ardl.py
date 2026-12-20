@@ -70,7 +70,10 @@ if go_btn:
         out = models.ardl(d, y, xs, int(maxlag), int(maxorder), ic, trend, case, fixed)
         st.session_state["ardl_out"] = (out, unit, note, list(d[ds.time]))
         ui.record_model("ardl", f"ARDL: {ds.label(y)}" + (f" ({unit})" if unit else ""),
-                        cg.ardl_code(ds, unit, y, xs, maxlag, maxorder, ic, trend, case, fixed))
+                        cg.ardl_code(ds, unit, y, xs, maxlag, maxorder, ic, trend, case, fixed),
+                        spec={"y": y, "xs": xs, "order": {k: int(v) for k, v in out.order.items()},
+                              "trend": trend, "case": case, "time": ds.time},
+                        data=d[[ds.time, y, *xs]], out=out)
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("ardl_out", None)

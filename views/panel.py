@@ -53,7 +53,11 @@ try:
         st.session_state["pn_out"] = ("fit", models.panel(sample(), ds.entity, ds.time, y, xs, model, cov),
                                       model, cov)
         ui.record_model("panel", f"Panel, {models.PANEL_MODELS[model].lower()}: {ds.label(y)}",
-                        cg.panel_code(ds, y, xs, model, cov, units, yrs))
+                        cg.panel_code(ds, y, xs, model, cov, units, yrs),
+                        spec={"y": y, "xs": xs, "model": model, "cov": cov,
+                              "entity": ds.entity, "time": ds.time},
+                        data=models.complete_rows(sample(), [ds.entity, ds.time, y, *xs]),
+                        out=st.session_state["pn_out"][1])
     if run_h:
         st.session_state["pn_out"] = ("hausman", models.hausman(sample(), ds.entity, ds.time, y, xs))
     if run_c:

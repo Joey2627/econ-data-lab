@@ -26,7 +26,10 @@ if go_btn:
     try:
         st.session_state["qr_out"] = (adv.quantile_reg(ds.df, y, xs, tuple(sorted(qs))), y, xs)
         ui.record_model("quantile", f"Quantile regression: {ds.label(y)}",
-                        cg.quantile_code(ds, y, xs, tuple(sorted(qs))))
+                        cg.quantile_code(ds, y, xs, tuple(sorted(qs))),
+                        spec={"y": y, "xs": xs, "qs": sorted(qs)},
+                        data=ds.df[[y, *xs]].dropna(),
+                        out=st.session_state["qr_out"][0])
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("qr_out", None)

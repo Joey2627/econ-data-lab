@@ -38,7 +38,14 @@ if go:
         st.session_state["iv_out"] = (adv.iv2sls(d, y, endog, instr, exog, cov, ds.entity), y,
                                       covs[cov], endog, instr)
         ui.record_model("iv", f"IV / 2SLS: {ds.label(y)}",
-                        cg.iv_code(ds, y, endog, instr, exog, cov, sample))
+                        cg.iv_code(ds, y, endog, instr, exog, cov, sample),
+                        spec={"y": y, "endog": endog, "instr": instr, "exog": exog, "cov": cov,
+                              "entity": ds.entity},
+                        data=d[list(dict.fromkeys(([ds.entity] if ds.entity else [])
+                                                  + [y, *endog, *exog, *instr]))]
+                        .replace([float("inf"), -float("inf")], float("nan"))
+                        .dropna(subset=[y, *endog, *exog, *instr]),
+                        out=st.session_state["iv_out"][0])
     except Exception as err:
         st.error(str(err))
         st.session_state.pop("iv_out", None)

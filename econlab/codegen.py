@@ -369,6 +369,12 @@ def readme(ds, rq, notes: list[str], files: list[str], sha: str) -> str:
     lines += ["## How to reproduce", "",
               "Python 3.10 or newer:", "", "```", "pip install -r requirements.txt",
               "python analysis.py", "```", "",
+              "Stata (16 or newer) and R versions of every model are included too: run "
+              "`do analysis.do` in Stata or `source(\"analysis.R\")` in R from this folder. They "
+              "read each model's exact estimation sample from `data/models/` and save all "
+              "coefficients to `output/stata_coefficients.csv` / `output/r_coefficients.csv`. "
+              "Coefficients match the Python results; standard errors can differ slightly where "
+              "packages use different small-sample corrections.", "",
               "This reruns the data preparation and every model, and writes tables, figures and "
               "result files to `output/`. The package versions are pinned, so the numbers match "
               "the ones reported.", "",

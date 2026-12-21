@@ -4,18 +4,23 @@ Two ways in:
 - with a free API key (https://fred.stlouisfed.org/docs/api/api_key.html), set as the
   FRED_API_KEY environment variable or Streamlit secret: the official API, which also
   gives search, titles, units and notes;
-- without a key: the public CSV download, with the ALFRED mirror as a fallback
-  (the main site blocks some cloud servers).
+- without a key: a weekly copy of the popular series stored in the repo
+  (data/fred_snapshot.parquet, instant), and for anything else the public CSV
+  download from FRED and its ALFRED mirror, tried at the same time (the main site
+  blocks some servers, and both can take ~10 s to answer a script).
 
 Plain functions, no Streamlit: the app wraps them in its own cache.
 """
 
 from __future__ import annotations
 
+import functools
 import io
 import os
 import re
 import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
 
 import pandas as pd
 import requests
@@ -26,6 +31,7 @@ CSV_URLS = ("https://fred.stlouisfed.org/graph/fredgraph.csv",
 TIMEOUT = 25
 RETRIES = 3
 HEADERS = {"User-Agent": "EconLab/1.0 (+https://github.com/Joey2627/econ-data-lab)"}
+SNAPSHOT = Path(__file__).resolve().parent.parent / "data" / "fred_snapshot.parquet"
 
 # Shown first in the picker. (title, units, native frequency)
 POPULAR = {
@@ -115,35 +121,104 @@ def _from_api(code: str, key: str, start: str | None, end: str | None) -> pd.Ser
     return pd.to_numeric(s.replace(".", None), errors="coerce").rename(code)
 
 
+def _csv_from(url: str, code: str, params: dict) -> pd.Series:
+    """One CSV host. Raises FredError with a short reason when it gives no data."""
+    r = _request(url, params)
+    if r.status_code == 404:
+        raise LookupError(f"{url.split('/')[2]} has no series {code}")
+    if r.status_code != 200 or not r.text.lstrip().startswith(("observation_date", "DATE", "date")):
+        if r.status_code in (401, 403):
+            _BLOCKED.add(url)
+        raise FredError(f"{url.split('/')[2]} answered {r.status_code}")
+    t = pd.read_csv(io.StringIO(r.text))
+    t = t.rename(columns={t.columns[0]: "date"})
+    col = t.columns[1]               # ALFRED adds the vintage: UNRATE_20261220
+    s = pd.to_numeric(t[col].replace(".", None), errors="coerce")
+    s.index = pd.to_datetime(t["date"])
+    return s.rename(code)
+
+
 def _from_csv(code: str, start: str | None, end: str | None) -> pd.Series:
+    """The public CSV, from FRED and ALFRED at the same time: the first good answer wins."""
     params = {"id": code}
     if start:
         params["cosd"] = start
     if end:
         params["coed"] = end
-    problems = []
     urls = [u for u in CSV_URLS if u not in _BLOCKED] or list(CSV_URLS)
-    for url in urls:
-        try:
-            r = _request(url, params)
-        except FredError as err:
-            problems.append(str(err))
-            continue
-        if r.status_code == 404:
-            raise FredError(f"{code}: no such FRED series.")
-        if r.status_code != 200 or not r.text.lstrip().startswith(("observation_date", "DATE", "date")):
-            problems.append(f"{url.split('/')[2]} answered {r.status_code}")
-            if r.status_code in (401, 403) and url != urls[-1]:
-                _BLOCKED.add(url)
-            continue
-        t = pd.read_csv(io.StringIO(r.text))
-        t = t.rename(columns={t.columns[0]: "date"})
-        col = t.columns[1]               # ALFRED adds the vintage: UNRATE_20261220
-        s = pd.to_numeric(t[col].replace(".", None), errors="coerce")
-        s.index = pd.to_datetime(t["date"])
-        return s.rename(code)
+    problems, missing = [], 0
+    ex = ThreadPoolExecutor(len(urls))
+    try:
+        pending = {ex.submit(_csv_from, u, code, params) for u in urls}
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for f in done:
+                try:
+                    return f.result()
+                except LookupError as err:
+                    missing += 1
+                    problems.append(str(err))
+                except FredError as err:
+                    problems.append(str(err))
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    if missing == len(urls):
+        if _BLOCKED:
+            raise FredError(f"{code}: not on the ALFRED mirror, and FRED itself refused this "
+                            "server. A free FRED API key gives access to every series.")
+        raise FredError(f"{code}: no such FRED series.")
     raise FredError(f"{code}: FRED could not be reached ({'; '.join(problems)}). "
                     "Adding a free FRED API key usually fixes this.")
+
+
+@functools.lru_cache(maxsize=1)
+def load_snapshot(path: Path = SNAPSHOT) -> pd.DataFrame | None:
+    """The stored copy of the popular series: long table (code, date, value)."""
+    if not path.exists():
+        return None
+    return pd.read_parquet(path)
+
+
+def snapshot_date(path: Path = SNAPSHOT) -> str | None:
+    f = path.with_suffix(".txt")
+    return f.read_text().strip() if f.exists() else None
+
+
+def _from_snapshot(code: str, start: str | None, end: str | None) -> pd.Series | None:
+    snap = load_snapshot()
+    if snap is None:
+        return None
+    rows = snap[snap["code"] == code]
+    if rows.empty:
+        return None
+    s = pd.Series(rows["value"].to_numpy(float), index=pd.DatetimeIndex(rows["date"]), name=code)
+    if start:
+        s = s[s.index >= pd.Timestamp(start)]
+    if end:
+        s = s[s.index <= pd.Timestamp(end)]
+    return s
+
+
+def build_snapshot(codes=None, key: str | None = None) -> pd.DataFrame:
+    """Download the popular series in full (for data/fred_snapshot.parquet)."""
+    codes = list(codes or POPULAR)
+    key = api_key(key)
+    frames = []
+    with ThreadPoolExecutor(6) as ex:
+        futs = {c: ex.submit(lambda c: (_from_api(c, key, None, None) if key
+                                        else _from_csv(c, None, None)).dropna(), c) for c in codes}
+    for c in codes:
+        try:
+            s = futs[c].result()
+        except FredError as err:
+            print(f"  {c}: failed ({err})")
+            continue
+        frames.append(pd.DataFrame({"code": c, "date": s.index, "value": s.to_numpy(float)}))
+    if not frames:
+        raise FredError("No FRED series could be downloaded.")
+    out = pd.concat(frames, ignore_index=True)
+    out["code"] = out["code"].astype("category")
+    return out
 
 
 def fetch_series(code: str, start: str | None = None, end: str | None = None,
@@ -151,7 +226,11 @@ def fetch_series(code: str, start: str | None = None, end: str | None = None,
     """One series at its native frequency, indexed by date."""
     code = _clean_code(code)
     key = api_key(key)
-    s = _from_api(code, key, start, end) if key else _from_csv(code, start, end)
+    s = _from_api(code, key, start, end) if key else None
+    if s is None:
+        s = _from_snapshot(code, start, end)
+    if s is None:
+        s = _from_csv(code, start, end)
     s = s.dropna()
     if s.empty:
         raise FredError(f"{code}: no observations in that period.")

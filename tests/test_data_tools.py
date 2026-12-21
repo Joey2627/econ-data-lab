@@ -63,6 +63,8 @@ def test_fred_csv_fallback_and_annual(monkeypatch):
         return FakeResponse(200, csv)
 
     monkeypatch.setattr(fred.requests, "get", fake_get)
+    monkeypatch.setattr(fred, "load_snapshot", lambda: None)   # test the live download
+    monkeypatch.setattr(fred, "_BLOCKED", set())
     monkeypatch.delenv("FRED_API_KEY", raising=False)
     wide, labels, meta, problems = fred.fetch(["UNRATE"], freq="A", how="mean")
     assert any("alfred" in u for u in calls)
@@ -70,6 +72,8 @@ def test_fred_csv_fallback_and_annual(monkeypatch):
     assert wide["UNRATE"].tolist() == [4.0, 6.0]           # '.' is missing, not zero
     assert labels["UNRATE"] == "Unemployment rate" and meta["UNRATE"]["unit"] == "Percent"
     assert problems == []
+    import time
+    time.sleep(0.2)                                       # both hosts were asked at once
     assert fred._BLOCKED == {fred.CSV_URLS[0]}            # the blocked site is skipped next time
 
 
@@ -80,6 +84,8 @@ def test_fred_bad_code_is_reported_not_fatal(monkeypatch):
         return FakeResponse(200, "observation_date,GDPC1\n2020-01-01,1\n2020-04-01,3\n")
 
     monkeypatch.setattr(fred.requests, "get", fake_get)
+    monkeypatch.setattr(fred, "load_snapshot", lambda: None)
+    monkeypatch.setattr(fred, "_BLOCKED", set())
     wide, _, _, problems = fred.fetch(["GDPC1", "NOPE"], freq="A", how="sum")
     assert wide["GDPC1"].tolist() == [4.0]
     assert problems and "NOPE" in problems[0]
@@ -228,3 +234,37 @@ def test_rename_keeps_dictionary(panel):
     ds = Dataset(panel.df, "year", "country", panel.labels, meta={"x": {"unit": "USD"}})
     out, _ = cl.rename_column(ds, "x", "gdp")
     assert out.meta["gdp"]["unit"] == "USD" and "x" not in out.meta
+
+
+def test_fred_snapshot_serves_popular_series_offline(monkeypatch):
+    """Popular FRED series come from the stored copy without touching the network."""
+    from econlab import fred
+    if fred.load_snapshot() is None:
+        import pytest
+        pytest.skip("no FRED snapshot")
+    monkeypatch.setattr(fred, "_request", lambda *a, **k: (_ for _ in ()).throw(AssertionError("network")))
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    wide, labels, meta, problems = fred.fetch(["UNRATE", "CPIAUCSL"], "2000-01-01", "2010-12-31", "A")
+    assert list(wide["year"]) == list(range(2000, 2011)) and not problems
+    assert 3 < wide["UNRATE"].mean() < 7
+
+
+def test_worldbank_falls_back_to_small_pages(monkeypatch):
+    from econlab import worldbank as wb
+    calls = []
+
+    def fake_pages(url, params, tries=wb.RETRIES):
+        calls.append(params["per_page"])
+        if params["per_page"] == wb.PER_PAGE:
+            raise wb.WorldBankUnreachable("timeout")
+        return [{"ok": 1}]
+    monkeypatch.setattr(wb, "_pages", fake_pages)
+    assert wb._paged("u", {"date": "2000:2001"}) == [{"ok": 1}]
+    assert calls == [wb.PER_PAGE, wb.SMALL_PAGE]
+    # an API error message (bad code) is not retried with small pages
+    calls.clear()
+    monkeypatch.setattr(wb, "_pages", lambda u, p, tries=0: (calls.append(1), (_ for _ in ()).throw(wb.WorldBankError("bad code")))[1])
+    import pytest
+    with pytest.raises(wb.WorldBankError):
+        wb._paged("u", {})
+    assert calls == [1]

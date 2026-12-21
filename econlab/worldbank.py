@@ -12,6 +12,7 @@ API docs: https://datahelpdesk.worldbank.org/knowledgebase/articles/889392
 
 from __future__ import annotations
 
+import threading
 import time
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -31,7 +32,9 @@ CATALOG_FILE = DATA_DIR / "indicators.csv"
 BULK_URL = "https://databankfiles.worldbank.org/public/ddpext_download/WDI_CSV.zip"
 TIMEOUT = 25           # seconds per request
 RETRIES = 4
-PER_PAGE = 1000        # big pages are what the API chokes on
+PER_PAGE = 10000       # one request for most indicators (all countries, all years)
+SMALL_PAGE = 1000      # fallback when a big page times out or fails
+BIG_TRIES = 2          # attempts at the big page before falling back
 WORKERS = 6
 HEADERS = {"User-Agent": "EconLab/1.0 (+https://github.com/Joey2627/econ-data-lab)"}
 
@@ -96,17 +99,34 @@ class WorldBankError(RuntimeError):
     """The API answered with an error, or could not be reached."""
 
 
+class WorldBankUnreachable(WorldBankError):
+    """No usable answer (timeouts, 5xx, garbage), as opposed to an error message."""
+
+
 # --- The live API ---------------------------------------------------------------
 
-def _get(url: str, params: dict):
+_local = threading.local()
+
+
+def _session() -> requests.Session:
+    """One keep-alive session per thread: later requests skip the TLS handshake."""
+    s = getattr(_local, "session", None)
+    if s is None:
+        s = requests.Session()
+        s.headers.update(HEADERS)
+        _local.session = s
+    return s
+
+
+def _get(url: str, params: dict, tries: int = RETRIES):
     """GET one page of JSON. Retries quickly on timeouts, dropped connections,
     rate limits and 5xx errors, which the World Bank API produces often."""
     last = None
-    for attempt in range(RETRIES):
+    for attempt in range(tries):
         if attempt:
             time.sleep(min(1.5 * 2 ** (attempt - 1), 6))
         try:
-            r = requests.get(url, params=params, timeout=TIMEOUT, headers=HEADERS)
+            r = _session().get(url, params=params, timeout=TIMEOUT)
         except (requests.Timeout, requests.ConnectionError) as err:
             last = f"no answer ({err.__class__.__name__})"
             continue
@@ -124,21 +144,34 @@ def _get(url: str, params: dict):
             msgs = "; ".join(m.get("value", "") for m in payload[0]["message"])
             raise WorldBankError(msgs or "The World Bank API returned an error.")
         return payload
-    raise WorldBankError(f"The World Bank API is not responding right now ({last}). "
-                         "Try again in a few minutes, or use indicators from the built-in list.")
+    raise WorldBankUnreachable(
+        f"The World Bank API is not responding right now ({last}). "
+        "Try again in a few minutes, or use indicators from the built-in list.")
 
 
 def _paged(url: str, params: dict) -> list[dict]:
-    """Every page of a paged response: page 1 first, then the rest in parallel."""
-    base = {"format": "json", "per_page": PER_PAGE, **params}
-    first = _get(url, {**base, "page": 1})
+    """Every page of a paged response. Asks for big pages first (usually a single
+    request); if the API chokes on them, falls back to small pages."""
+    if "per_page" in params:
+        return _pages(url, params)
+    try:
+        return _pages(url, {**params, "per_page": PER_PAGE}, tries=BIG_TRIES)
+    except WorldBankUnreachable:
+        return _pages(url, {**params, "per_page": SMALL_PAGE})
+
+
+def _pages(url: str, params: dict, tries: int = RETRIES) -> list[dict]:
+    """Page 1 first, then the rest in parallel."""
+    base = {"format": "json", **params}
+    first = _get(url, {**base, "page": 1}, tries)
     if not isinstance(first, list) or len(first) < 2:
         return []
     meta, records = first[0], list(first[1] or [])
     pages = int(meta.get("pages", 1) or 1)
     if pages > 1:
         with ThreadPoolExecutor(min(WORKERS, pages - 1)) as ex:
-            for payload in ex.map(lambda p: _get(url, {**base, "page": p}), range(2, pages + 1)):
+            for payload in ex.map(lambda p: _get(url, {**base, "page": p}, tries),
+                                  range(2, pages + 1)):
                 if isinstance(payload, list) and len(payload) > 1:
                     records.extend(payload[1] or [])
     return records

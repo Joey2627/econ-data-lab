@@ -1,4 +1,4 @@
-name: Refresh World Bank data
+name: Refresh stored data (World Bank, IMF lists, FRED)
 
 on:
   schedule:
@@ -19,6 +19,8 @@ jobs:
           python-version: "3.12"
       - run: pip install pandas pyarrow requests
       - run: python scripts/refresh_data.py
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}   # optional: faster and complete
       - name: Commit if the data changed
         run: |
           git config user.name "github-actions[bot]"
@@ -27,6 +29,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes."
           else
-            git commit -m "Refresh World Bank data snapshot"
+            git commit -m "Refresh stored data snapshots"
             git push
           fi

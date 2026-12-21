@@ -322,10 +322,14 @@ with tab_fred:
                "commodity prices and exchange rates.")
     key = fred_key()
     with st.expander("FRED API key (optional)" + (": in use ✓" if key else "")):
-        st.write("Without a key, EconLab uses FRED's public download links. A free key "
-                 "([get one here](https://fred.stlouisfed.org/docs/api/api_key.html)) adds "
-                 "search, descriptions and units, and is more reliable. It stays in your "
-                 "session only. Site owners can set `FRED_API_KEY` in the Streamlit secrets.")
+        asof = fred.snapshot_date()
+        st.write("Without a key, the popular series in the list load instantly from a weekly "
+                 "copy" + (f" (updated {asof})" if asof else "") + "; other series come from "
+                 "FRED's public download links, which can take about 10 seconds each. A free key "
+                 "([get one here](https://fred.stlouisfed.org/docs/api/api_key.html)) makes "
+                 "every series fast and current, and adds search, descriptions and units. It "
+                 "stays in your session only. Site owners can set `FRED_API_KEY` in the "
+                 "Streamlit secrets.")
         st.text_input("API key", type="password", key="fred_key")
     if key:
         q = st.text_input("Search FRED", placeholder="e.g. Nigeria exchange rate, oil price, CPI")

@@ -172,8 +172,13 @@ def test_api_retries_then_explains(monkeypatch):
     class R:
         status_code = 502
     calls = []
-    monkeypatch.setattr(wb.requests, "get", lambda *a, **k: calls.append(1) or R())
+    class S:
+        def get(self, *a, **k):
+            calls.append(k["params"]["per_page"])
+            return R()
+    monkeypatch.setattr(wb, "_session", lambda: S())
     monkeypatch.setattr(wb.time, "sleep", lambda s: None)
     with pytest.raises(wb.WorldBankError, match="not responding"):
         wb.fetch_indicator(["GHA"], "X", 2000, 2001)
-    assert len(calls) == wb.RETRIES
+    # a few tries with big pages, then the full retries with small pages
+    assert calls == [wb.PER_PAGE] * wb.BIG_TRIES + [wb.SMALL_PAGE] * wb.RETRIES

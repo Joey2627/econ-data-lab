@@ -1,5 +1,6 @@
 """Refresh the stored data: World Bank snapshot, country list and indicator catalog
-(with definitions), and the IMF DataMapper indicator and country lists.
+(with definitions), the IMF DataMapper indicator and country lists, and the copy of
+the popular FRED series (uses FRED_API_KEY when set).
 
     python scripts/refresh_data.py                 # downloads the WDI bulk file (~300 MB)
     python scripts/refresh_data.py path/to/WDI_CSV.zip
@@ -18,6 +19,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from econlab import fred  # noqa: E402
 from econlab import imf  # noqa: E402
 from econlab import worldbank as wb  # noqa: E402
 
@@ -60,10 +62,29 @@ def from_api(codes: list[str], failures: list) -> list[pd.DataFrame]:
     return frames
 
 
+def fred_snapshot(failures: list):
+    """The popular FRED series; series that fail keep their old rows."""
+    try:
+        new = fred.build_snapshot()
+    except Exception as err:
+        failures.append("FRED")
+        print(f"FRED: failed ({err}); keeping the old file")
+        return
+    old = fred.load_snapshot()
+    if old is not None:
+        kept = old[~old["code"].astype(str).isin(set(new["code"].astype(str)))]
+        new = pd.concat([new.astype({"code": str}), kept.astype({"code": str})], ignore_index=True)
+    new["code"] = new["code"].astype("category")
+    new.to_parquet(fred.SNAPSHOT, index=False, compression="zstd")
+    fred.SNAPSHOT.with_suffix(".txt").write_text(dt.date.today().isoformat(), encoding="utf-8")
+    print(f"FRED: {new['code'].nunique()} series, {len(new):,} rows")
+
+
 def main() -> int:
     wb.DATA_DIR.mkdir(exist_ok=True)
     failures: list[str] = []
     lists(failures)
+    fred_snapshot(failures)
 
     codes = list(wb.POPULAR_INDICATORS)
     bulk = from_bulk(sys.argv[1] if len(sys.argv) > 1 else None)

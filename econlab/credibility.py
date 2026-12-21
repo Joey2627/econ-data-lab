@@ -389,6 +389,221 @@ def var(out) -> list[Check]:
     return c
 
 
+def staggered(cs, bacon=None) -> list[Check]:
+    """Staggered DiD: pre-trends, comparison group size, how much TWFE would mislead."""
+    c = []
+    pre = cs.tests[cs.tests["Test"].str.contains("Pre-trends", case=False)]
+    if len(pre):
+        p = float(pre["p-value"].iloc[0])
+        c.append(Check("Identification", "Parallel pre-trends", "pass" if p >= 0.05 else "fail",
+                       f"Joint test of pre-treatment ATT(g,t) = 0: p = {p:.3f}.",
+                       "" if p >= 0.05 else "Treated and comparison units diverged before "
+                       "treatment; add covariates (doubly robust) or rethink the comparison group."))
+    s = cs.stats["Value"]
+    nev = s.get("Never-treated units")
+    if cs.control == "never" and nev is not None and int(nev) < 5:
+        c.append(Check("Data", "Never-treated units", "warn", f"Only {int(nev)} never-treated units.",
+                       "Use not-yet-treated units as the comparison group."))
+    c.append(Check("Identification", "Heterogeneity-robust estimator", "pass",
+                   "Callaway-Sant'Anna compares each cohort only with clean controls, avoiding the "
+                   "bias of two-way fixed effects under staggered adoption."))
+    if bacon is not None:
+        bad = float(bacon.summary.loc[[i for i in bacon.summary.index if "earlier as control" in i],
+                                      "Weight"].sum())
+        c.append(Check("Specification", "TWFE contamination (Goodman-Bacon)", "info" if bad < 0.1 else "warn",
+                       f"{bad:.0%} of the TWFE weight uses already-treated units as controls.",
+                       "" if bad < 0.1 else "Report Callaway-Sant'Anna or Sun-Abraham, not plain TWFE."))
+    c.append(clusters(int(s.get("Units", 0)), "units"))
+    return c
+
+
+def rdd(out) -> list[Check]:
+    """Regression discontinuity: manipulation, placebos, bandwidth stability, balance, N."""
+    c = []
+    if out.density is not None and len(out.density):
+        p = float(out.density["p-value"].iloc[0])
+        c.append(Check("Identification", "No manipulation at the cutoff", "pass" if p >= 0.05 else "fail",
+                       f"Density test p = {p:.3f}.", "" if p >= 0.05 else
+                       "Units bunch at the cutoff; try a donut RD and discuss how the score is set."))
+    if out.placebo is not None and len(out.placebo):
+        sig = int((out.placebo["Robust p-value"] < 0.05).sum())
+        c.append(Check("Identification", "Placebo cutoffs", "pass" if sig == 0 else "warn",
+                       f"{sig} of {len(out.placebo)} placebo cutoffs show a significant jump.",
+                       "" if sig == 0 else "Jumps where none should be weaken the design."))
+    if out.balance is not None and len(out.balance):
+        pcol = next((c_ for c_ in out.balance.columns if "p-value" in c_.lower()), None)
+        if pcol:
+            bad = int((out.balance[pcol] < 0.05).sum())
+            c.append(Check("Identification", "Covariate balance", "pass" if bad == 0 else "fail",
+                           f"{bad} of {len(out.balance)} pre-determined variables jump at the cutoff.",
+                           "" if bad == 0 else "Units on each side differ; the RD comparison is suspect."))
+    sv = out.sensitivity
+    if sv is not None and len(sv) > 2:
+        mid = sv.loc[(sv["Bandwidth multiple"] >= 0.75) & (sv["Bandwidth multiple"] <= 1.5)]
+        signs = set(np.sign(mid["Estimate"]))
+        c.append(Check("Specification", "Bandwidth sensitivity", "pass" if len(signs) == 1 else "warn",
+                       f"Estimates between 0.75h and 1.5h range from {mid['Estimate'].min():.4g} to "
+                       f"{mid['Estimate'].max():.4g}.", "" if len(signs) == 1 else
+                       "The sign depends on the bandwidth: the result is fragile."))
+    s = out.stats["Value"]
+    eff = int(s["Effective obs. left (within h)"] + s["Effective obs. right (within h)"])
+    c.append(Check("Data", "Observations near the cutoff", "pass" if eff >= 100 else "warn",
+                   f"{eff} observations within the bandwidth.", "" if eff >= 100 else
+                   "Few observations near the cutoff: the estimate is imprecise."))
+    return c
+
+
+def synth(out, time: str) -> list[Check]:
+    """Synthetic control: pre-treatment fit, permutation inference, donor concentration."""
+    c = []
+    pre = out.path[out.path[time] < out.start]
+    sd = float(pre["Treated"].std())
+    ratio = out.pre_rmspe / sd if sd > 0 else np.nan
+    c.append(Check("Identification", "Pre-treatment fit", "pass" if ratio < 0.25 else
+                   "warn" if ratio < 0.5 else "fail",
+                   f"Pre-treatment RMSPE is {out.pre_rmspe:.4g} ({ratio:.0%} of the outcome's "
+                   "pre-treatment s.d.).", "" if ratio < 0.25 else
+                   "A loose fit makes the post-treatment gap hard to read as an effect: add donors or "
+                   "predictors, or shorten the fitting window."))
+    p = float(out.tests["p-value"].iloc[0])
+    n = int(out.stats.loc["Donor units used", "Value"]) + 1
+    c.append(Check("Inference", "Permutation test", "pass" if p <= 0.1 else "warn",
+                   f"p = {p:.3f} from {n} units (smallest attainable {1 / n:.3f}).",
+                   "" if p <= 0.1 else "The gap is within what placebo units show."))
+    w = out.weights["Weight"]
+    top = float(w.max())
+    c.append(Check("Specification", "Donor concentration", "pass" if top < 0.8 else "warn",
+                   f"The largest donor weight is {top:.0%}.", "" if top < 0.8 else
+                   "The synthetic unit is essentially one donor; check the leave-one-out paths."))
+    c.append(Check("Identification", "Pre-treatment periods", "pass" if len(pre) >= 10 else "warn",
+                   f"{len(pre)} pre-treatment periods.", "" if len(pre) >= 10 else
+                   "Short pre-periods make a good fit easy and uninformative (Abadie 2021)."))
+    return c
+
+
+def vecm(out, rank_table: pd.DataFrame, r: int) -> list[Check]:
+    """VECM: evidence of cointegration, adjustment, stability, residual autocorrelation."""
+    c = []
+    c.append(Check("Specification", "Cointegration (Johansen trace)", "pass" if r >= 1 else "fail",
+                   f"The trace test finds {r} cointegrating relation(s).", "" if r >= 1 else
+                   "Without cointegration, estimate a VAR in differences instead."))
+    we = out.weak_exog[out.weak_exog["Test"].str.endswith("(LR)")]
+    if len(we) and not (we["p-value"] < 0.05).any():
+        c.append(Check("Specification", "Error correction", "warn",
+                       "No variable adjusts significantly to the long-run relationship.",
+                       "The cointegrating relation may be spurious; check the rank and lags."))
+    elif len(we):
+        c.append(Check("Specification", "Error correction", "pass",
+                       f"{int((we['p-value'] < 0.05).sum())} variable(s) adjust to the long run."))
+    c.append(Check("Specification", "Stability", "pass" if out.stable else "fail",
+                   "All roots other than the imposed unit roots lie inside the unit circle."
+                   if out.stable else "Some roots lie outside the unit circle.",
+                   "" if out.stable else "Change the lag order or the rank."))
+    port = out.diagnostics[out.diagnostics["Test"].str.startswith("Portmanteau")]
+    if len(port):
+        p = float(port["p-value"].iloc[0])
+        c.append(Check("Specification", "Residual autocorrelation", "pass" if p >= 0.05 else "warn",
+                       f"Portmanteau p = {p:.3f}.", "" if p >= 0.05 else "Add a lagged difference."))
+    n = int(out.stats.loc["Observations (effective)", "Value"])
+    c += sample_size(n, int(out.stats.loc["Parameters", "Value"]) // max(1, len(out.data.columns)), 30)
+    return c
+
+
+def dpanel(out, bounds=None, y: str = "") -> list[Check]:
+    """Dynamic panel GMM: AR(2), Hansen (and its weakness), instrument count, Bond's bounds."""
+    c = []
+    T = out.tests.set_index("Test")["p-value"]
+    get = lambda key: next((float(v) for k, v in T.items() if k.startswith(key)), None)
+    p2 = get("Arellano-Bond AR(2)")
+    if p2 is not None:
+        c.append(Check("Identification", "No AR(2) in differenced errors", "pass" if p2 >= 0.05 else "fail",
+                       f"AR(2) p = {p2:.3f}.", "" if p2 >= 0.05 else
+                       "Lag-2 instruments are invalid: start instruments at lag 3 or add a lag of y."))
+    ph = get("Hansen J")
+    if ph is not None:
+        if ph < 0.05:
+            c.append(Check("Identification", "Instrument validity (Hansen)", "fail",
+                           f"Hansen p = {ph:.3f}: the instruments are rejected.",
+                           "Reduce instrument lags or reconsider which regressors are exogenous."))
+        elif ph > 0.95:
+            c.append(Check("Identification", "Instrument validity (Hansen)", "warn",
+                           f"Hansen p = {ph:.3f}: implausibly good, a sign of too many instruments.",
+                           "Collapse instruments and limit the lag depth (Roodman 2009)."))
+        else:
+            c.append(Check("Identification", "Instrument validity (Hansen)", "pass",
+                           f"Hansen p = {ph:.3f}: the instruments are not rejected."))
+    dh = [(k, float(v)) for k, v in T.items() if k.startswith("Difference-in-Hansen")]
+    for k, v in dh:
+        if v < 0.05:
+            c.append(Check("Identification", "Instrument subset (difference-in-Hansen)", "fail",
+                           f"{k}: p = {v:.3f}, this group of instruments is rejected.",
+                           "Drop that group (for system GMM, consider difference GMM)."))
+    ratio = out.n_instruments / max(out.n_groups, 1)
+    c.append(Check("Inference", "Instrument count", "pass" if ratio <= 1 else "warn",
+                   f"{out.n_instruments} instruments for {out.n_groups} groups.",
+                   "" if ratio <= 1 else "Keep instruments below the number of groups: collapse "
+                   "them and limit lag depth."))
+    if bounds and y and f"L1.{y}" in out.table.index:
+        r = float(out.table.loc[f"L1.{y}", "Coefficient"])
+        lo, hi = sorted(bounds)
+        ok = lo - 0.02 <= r <= hi + 0.02
+        c.append(Check("Identification", "Between FE and OLS (Bond 2002)", "pass" if ok else "warn",
+                       f"GMM persistence {r:.3f}; fixed effects {bounds[1]:.3f}, pooled OLS "
+                       f"{bounds[0]:.3f}.", "" if ok else "Outside the range suggests weak or "
+                       "invalid instruments."))
+    if out.n_groups < 20:
+        c.append(Check("Data", "Number of groups", "warn",
+                       f"Only {out.n_groups} groups: GMM relies on many units.",
+                       "Treat the two-step errors and the Hansen test with caution."))
+    return c
+
+
+def pardl(out, hausman: pd.DataFrame | None = None) -> list[Check]:
+    """Panel ARDL: error correction, Hausman (pooling the long run), unit coverage, CD."""
+    c = []
+    sr = out.short_run
+    if "ECT" in sr.index:
+        phi, p = float(sr.loc["ECT", "Coefficient"]), float(sr.loc["ECT", "p-value"])
+        if -2 < phi < 0 and p < 0.05:
+            c.append(Check("Specification", "Error correction", "pass",
+                           f"The adjustment coefficient is negative and significant ({phi:.3f}): "
+                           "a long-run relationship exists."))
+        elif phi >= 0 or phi <= -2:
+            c.append(Check("Specification", "Error correction", "fail",
+                           f"The adjustment coefficient ({phi:.3f}) is outside (−2, 0): no stable "
+                           "long-run relationship.", "Check the variables' orders of integration "
+                           "and the lag order; do not interpret the long run."))
+        else:
+            c.append(Check("Specification", "Error correction", "warn",
+                           f"The adjustment coefficient ({phi:.3f}) is not significant (p = {p:.3f}).",
+                           "Evidence for a long-run relationship is weak."))
+    u = out.units
+    if "ECT" in u.columns and len(u):
+        bad = int((u["ECT"] >= 0).sum())
+        if bad:
+            c.append(Check("Specification", "Units that do not adjust", "warn",
+                           f"{bad} of {len(u)} units have a non-negative adjustment coefficient.",
+                           "Look at those units; consider dropping them as a robustness check."))
+    if hausman is not None and len(hausman) and out.estimator in ("pmg", "dfe"):
+        row = hausman[hausman["Test"].str.contains(out.estimator.upper())]
+        if len(row):
+            hp = float(row["p-value"].iloc[0])
+            c.append(Check("Specification", f"Common long run ({out.estimator.upper()} vs MG)",
+                           "pass" if hp >= 0.05 else "fail",
+                           f"Hausman p = {hp:.3f}: " + ("pooling the long run is supported." if hp >= 0.05
+                                                         else "long-run effects differ across units."),
+                           "" if hp >= 0.05 else "Report mean group (MG) estimates."))
+    cd = out.tests[out.tests["Test"].str.contains("Pesaran CD", case=False)] if len(out.tests) else []
+    if len(cd) and float(cd["p-value"].iloc[0]) < 0.05:
+        c.append(Check("Inference", "Cross-sectional dependence", "warn",
+                       "The residuals are correlated across units (Pesaran CD): common shocks "
+                       "remain.", "Add cross-section averages (CCE) or time dummies via "
+                       "demeaning; read standard errors with caution."))
+    if out.estimator == "dfe":
+        c.append(clusters(int(out.stats.loc["Units", "Value"]), "units"))
+    return c
+
+
 def arima(out, series: pd.Series, steps: int) -> list[Check]:
     n = int(out.stats.loc["Observations", "Value"])
     c = []

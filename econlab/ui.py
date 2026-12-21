@@ -635,16 +635,21 @@ def standard_table(columns: list, key: str, title: str = "", labels: dict | None
     table = pb.regression_table(columns, labels or {}, second=second, digits=int(digits), title=title)
     with st.container(border=True):
         st.html(pb.to_html(table, font="Inter, 'Segoe UI', sans-serif"))
-    d1, d2, d3, d4 = st.columns(4)
-    d1.download_button("⬇ LaTeX", pb.to_latex(table).encode("utf-8"), f"{key}_table.tex",
-                       "text/plain", key=f"std_tex_{key}", width="stretch")
-    d2.download_button("⬇ Word", pb.to_docx(table), f"{key}_table.docx",
-                       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                       key=f"std_docx_{key}", width="stretch")
-    d3.download_button("⬇ HTML", pb.to_html(table).encode("utf-8"), f"{key}_table.html",
-                       "text/html", key=f"std_html_{key}", width="stretch")
-    d4.download_button("⬇ CSV", pb.to_csv(table), f"{key}_table.csv", "text/csv",
-                       key=f"std_csv_{key}", width="stretch")
+    d = st.columns(6)
+    d[0].download_button("⬇ LaTeX", pb.to_latex(table).encode("utf-8"), f"{key}_table.tex",
+                         "text/plain", key=f"std_tex_{key}", width="stretch")
+    d[1].download_button("⬇ Word", pb.to_docx(table), f"{key}_table.docx",
+                         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                         key=f"std_docx_{key}", width="stretch")
+    d[2].download_button("⬇ PDF", lambda: pb.to_pdf(table), f"{key}_table.pdf", "application/pdf",
+                         key=f"std_pdf_{key}", width="stretch")
+    d[3].download_button("⬇ Excel", lambda: pb.to_xlsx(table), f"{key}_table.xlsx",
+                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                         key=f"std_xlsx_{key}", width="stretch")
+    d[4].download_button("⬇ HTML", pb.to_html(table).encode("utf-8"), f"{key}_table.html",
+                         "text/html", key=f"std_html_{key}", width="stretch")
+    d[5].download_button("⬇ CSV", pb.to_csv(table), f"{key}_table.csv", "text/csv",
+                         key=f"std_csv_{key}", width="stretch")
 
 
 def results(kind: str, out, col_kwargs: list[dict], labels: dict, detailed: pd.DataFrame | None = None,
@@ -695,12 +700,18 @@ def show_stats(s: pd.DataFrame):
 
 
 def downloads(name: str, tables: dict[str, pd.DataFrame], text: str | None = None):
-    """Download buttons for result tables (CSV) and an optional plain-text summary."""
-    cols = st.columns(len(tables) + (1 if text else 0))
+    """Download buttons for result tables (CSV each, and all of them as one Excel workbook)
+    and an optional plain-text summary."""
+    from econlab.data import to_excel_bytes
+    cols = st.columns(len(tables) + 1 + (1 if text else 0))
     for col, (label, t) in zip(cols, tables.items()):
         col.download_button(f"⬇ {label} (CSV)", to_csv_bytes(t.reset_index()),
                             f"{name}_{label.lower().replace(' ', '_')}.csv", "text/csv",
                             key=f"dl_{name}_{label}", width="stretch")
+    cols[len(tables)].download_button(
+        "⬇ All tables (Excel)", lambda: to_excel_bytes({k: v.reset_index() for k, v in tables.items()}),
+        f"{name}_results.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key=f"dl_{name}_xlsx", width="stretch")
     if text:
         cols[-1].download_button("⬇ Full output (TXT)", text.encode("utf-8"),
                                  f"{name}_summary.txt", "text/plain",
@@ -719,3 +730,68 @@ def footer():
   <a href="https://streamlit.io" target="_blank">Streamlit</a><br>
   <a href="https://github.com/Joey2627/econ-data-lab" target="_blank">Source code on GitHub</a></div>
 </div>""", unsafe_allow_html=True)
+
+
+# --- bootstrap and few-cluster inference ---------------------------------------------------
+
+def bootstrap_panel(kind: str, data: pd.DataFrame, y: str, xs: list[str], cluster: str | None,
+                    fe: str | None = None, labels: dict | None = None, ri: dict | None = None,
+                    coefs: list[str] | None = None):
+    """An expander with the wild cluster bootstrap (few clusters), the pairs bootstrap and,
+    for treatment effects, randomization inference. Results stay in session_state."""
+    from econlab import inference as inf
+    labels = labels or {}
+    G = int(data[cluster].nunique()) if cluster and cluster in data else 0
+    title = "🎲 Bootstrap and few-cluster inference" + (f" ({G} clusters)" if G else "")
+    with st.expander(title, expanded=bool(G and G < 30)):
+        st.caption("Clustered standard errors are too small with few clusters (under about 30). "
+                   "The wild cluster bootstrap (Cameron, Gelbach and Miller 2008) gives p-values "
+                   "and confidence intervals that stay accurate with as few as 5-10 clusters; with "
+                   "12 or fewer, every possible draw is used." if G else
+                   "Bootstrap standard errors and percentile confidence intervals.")
+        c1, c2, c3 = st.columns(3)
+        B = c1.selectbox("Draws", [999, 1999, 4999, 9999], key=f"bs_B_{kind}")
+        w = c2.selectbox("Weights", ["rademacher", "webb", "mammen"], key=f"bs_w_{kind}",
+                         format_func=str.title, disabled=not G,
+                         help="Webb's 6-point weights give more distinct draws with under 12 clusters.")
+        seed = c3.number_input("Seed", 0, 10**6, 12345, key=f"bs_seed_{kind}")
+        b1, b2, b3 = st.columns(3)
+        res = st.session_state.setdefault("bootstrap", {})
+        if G and b1.button("Wild cluster bootstrap", key=f"bs_wild_{kind}", icon=":material/casino:"):
+            with st.spinner("Bootstrapping..."):
+                try:
+                    res[kind] = ("wild", inf.wild_bootstrap_table(data, y, xs, cluster, coefs=coefs, B=int(B),
+                                                                  weights=w, fe=fe, seed=int(seed)))
+                except Exception as err:
+                    st.error(str(err))
+        if b2.button("Pairs" + (" (cluster)" if G else "") + " bootstrap", key=f"bs_pairs_{kind}",
+                     icon=":material/shuffle:", disabled=fe is not None,
+                     help="Resamples whole clusters (or rows) with replacement." +
+                          (" Not with fixed effects." if fe else "")):
+            with st.spinner("Bootstrapping..."):
+                try:
+                    res[kind] = ("pairs", inf.bootstrap_table(data, y, xs, cluster if G else None,
+                                                              B=int(B), seed=int(seed)))
+                except Exception as err:
+                    st.error(str(err))
+        if ri and b3.button("Randomization inference", key=f"bs_ri_{kind}", icon=":material/autorenew:"):
+            with st.spinner("Re-assigning treatment and re-estimating..."):
+                try:
+                    r = inf.randomization_inference(data, B=int(B), seed=int(seed), **ri)
+                    res[kind] = ("ri", r)
+                except Exception as err:
+                    st.error(str(err))
+        got = res.get(kind)
+        if got:
+            how, t = got
+            if how == "ri":
+                verdict(f"Randomization inference: re-assigning treatment {t['B']:,} times gives an "
+                        f"effect at least as large as {t['coefficient']:.4g} in "
+                        f"{t['p_value']:.1%} of draws (p = {t['p_value']:.3f}; scheme: {t['scheme']}).")
+            else:
+                shown = t.rename(index=lambda i: labels.get(i, i))
+                st.dataframe(fmt_table(shown), width="stretch")
+                if how == "wild":
+                    st.caption(f"Restricted wild cluster bootstrap (WCR), {t.attrs.get('weights', w)} "
+                               "weights; p-values symmetric; confidence intervals by test inversion. "
+                               "Compare the bootstrap p-value with the analytic one.")

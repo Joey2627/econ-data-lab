@@ -165,3 +165,76 @@ def test_requirements_and_readme(pnl):
     ds.origin = {"source": "World Bank", "fetch": "x"}
     text = cg.readme(ds, {"question": "Q?"}, ["note"], ["analysis.py"], "abc123")
     assert "## How to reproduce" in text and "Q?" in text and "- note" in text
+
+
+def test_pdf_and_excel(pnl):
+    o = models.ols(pnl, "y", ["x"])
+    t = pb.regression_table([pb.column_from("ols", o, {"x": "Trade"}, depvar="y")], {"x": "Trade"},
+                            title="T")
+    pdf = pb.to_pdf(t)
+    assert pdf[:5] == b"%PDF-" and len(pdf) > 1000
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(pb.to_xlsx(t))).active
+    vals = [c.value for row in ws.iter_rows() for c in row if c.value is not None]
+    assert "Trade" in vals and any(str(v).startswith("(1)") for v in vals)
+
+
+def test_script_reproduces_advanced_models(pnl, tmp_path):
+    """The replication script re-runs the advanced estimators and gets the same numbers."""
+    from econlab import causal, dpanel, inference, pardl
+    d = pnl.assign(w=pnl["w"].fillna(0.0))
+    d["policy"] = ((d["country"] < "C05") & (d["year"] >= d["country"].str[1:].astype(int) % 3 + 2008)).astype(int)
+    d["lvl"] = d.groupby("country")["y"].cumsum()
+    d["lx"] = d.groupby("country")["x"].cumsum()
+    ds = Dataset(d.copy(), "year", "country", {}, "test")
+    ds.origin = {"id": "o1", "raw": d.copy(), "source": "test", "time": "year",
+                 "entity": "country", "labels": {}, "fetch": None}
+    ds.steps = []
+    kw_dp = dict(lags=1, method="system", steps="two", gmm_lags=(2, 3), collapse=True,
+                 endogenous=[], predetermined=[], x_max_lag=3, time_effects=True)
+    kw_rd = dict(cutoff=0.0, p=1, kernel="triangular", bwselect="mserd", covariates=None,
+                 cluster=None, fuzzy=None, balance=None)
+    kw_sc = dict(treated="C00", start=2010, donors=None, predictors=None, outcome_lags=None,
+                 in_time_start=None)
+    out = {
+        "dpanel": (dpanel.dynamic_gmm(d, "country", "year", "y", ["x"], **kw_dp),
+                   cg.dpanel_code(ds, "y", ["x"], kw_dp), "table", "Coefficient"),
+        "pardl": (pardl.panel_ardl(d, "country", "year", "lvl", ["lx"], 1, 1, "mg", "clustered"),
+                  cg.pardl_code(ds, "lvl", ["lx"], 1, 1, "mg", "clustered"), "long_run", "Coefficient"),
+        "staggered": (causal.callaway_santanna(d, "country", "year", "y", treat_col="policy",
+                                               control="never", covariates=None, bootstrap=0),
+                      cg.staggered_code(ds, "y", {"treat_col": "policy"}, "never", [], 0),
+                      "overall", "Coefficient"),
+        "rdd": (causal.rd(d, "y", "x", **kw_rd), cg.rdd_code(ds, "y", "x", kw_rd),
+                "estimate", "Coefficient"),
+        "synth": (causal.synth(d, "country", "year", "y", **kw_sc), cg.synth_code(ds, "y", kw_sc),
+                  "weights", "Weight"),
+        "vecm": (inference.vecm(d[d.country == "C00"].sort_values("year")[["lvl", "lx"]]
+                                .reset_index(drop=True), ["lvl", "lx"], 1, 1, "co", steps=10),
+                 cg.vecm_code(ds, "C00", ["lvl", "lx"], 1, 1, "co", 10), "alpha", "Coefficient"),
+        "iv": (inference.panel_iv(d, "country", "year", "y", ["x"], ["w"], [], "clustered",
+                                  time_effects=True, estimator="2sls"),
+               cg.iv_code(ds, "y", ["x"], ["w"], [], "clustered", fe=True, time_effects=True),
+               "table", "Coefficient"),
+    }
+    rec = lambda kind, code: {"kind": kind, "title": kind, "code": code, "origin": "o1", "steps": ()}
+    models_run = {k: rec(k, v[1]) for k, v in out.items()}
+    pins = [{**models_run["dpanel"], "cols": [{"depvar": "y"}]},
+            {**models_run["pardl"], "cols": [{"depvar": "lvl"}]}]
+    code, notes = cg.script(ds, models_run, pins, {"title": "T"})
+    compile(code, "analysis.py", "exec")
+    (tmp_path / "data").mkdir()
+    d.to_parquet(tmp_path / "data" / "raw_data.parquet", index=False)
+    (tmp_path / "analysis.py").write_text(code, encoding="utf-8")
+    env = {**os.environ, "PYTHONPATH": str(ROOT), "MPLBACKEND": "Agg"}
+    r = subprocess.run([sys.executable, "analysis.py"], cwd=tmp_path, env=env,
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0, r.stderr[-3000:]
+    res = tmp_path / "output" / "results"
+    for kind, (o, _, attr, col) in out.items():
+        want = getattr(o, attr)
+        got = pd.read_csv(res / f"{kind}_{attr}.csv", index_col=0)
+        assert np.allclose(got[col].to_numpy(float), want[col].to_numpy(float), rtol=1e-6,
+                           equal_nan=True), kind
+    for f in ("table.xlsx", "table.pdf"):
+        assert (tmp_path / "output" / "tables" / f).exists()

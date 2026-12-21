@@ -31,9 +31,26 @@ A website for economic data and econometrics. Visitors can:
     recommendation; side-by-side comparison
   - **VAR** with Granger and block-exogeneity tests, impulse responses, variance
     decomposition, stability roots, forecasts, and Johansen cointegration
-  - Quantile regression, difference-in-differences and ARIMA
+  - **Dynamic panel GMM:** Arellano-Bond (difference) and Blundell-Bond (system), one- or
+    two-step with Windmeijer errors, collapsed instruments, AR(1)/AR(2), Sargan/Hansen and
+    difference-in-Hansen tests (matches Stata's `xtabond2`)
+  - **Panel ARDL:** pooled mean group, mean group and dynamic fixed effects with Hausman
+    tests, error-correction speeds and half-lives (matches `xtpmg`)
+  - **Advanced IV:** Fuller LIML, fixed-effects IV, Cragg-Donald and Kleibergen-Paap weak-
+    instrument tests with Stock-Yogo critical values
+  - **Causal inference:** difference-in-differences with event studies; staggered DiD by
+    Callaway-Sant'Anna, Sun-Abraham and the Goodman-Bacon decomposition (matches `csdid`);
+    regression discontinuity with robust bias-corrected inference, density, placebo and
+    balance tests (`rdrobust`, `rddensity`); synthetic control with placebo, leave-one-out
+    and in-time tests (matches `synth`)
+  - **Cointegration and VECM:** Johansen rank, Engle-Granger and Gregory-Hansen tests, VECM
+    with long-run relations, adjustment speeds, weak-exogeneity tests, impulse responses and
+    forecasts (matches `vec`)
+  - **Robust inference:** wild cluster bootstrap for few clusters (as `boottest`), pairs
+    bootstrap and randomization inference
+  - Quantile regression and ARIMA
 - **Report it:** every regression page shows a standardized journal-style table (LaTeX, Word,
-  HTML, CSV) next to the detailed coefficients.
+  PDF, Excel, HTML, CSV) next to the detailed coefficients, with Python, Stata and R code.
 - **Get advice at every step** (rule-based, no AI service needed):
   - a **research-question assistant** that suggests questions your variables can answer and
     checks whether the data can answer yours (rows, units, within-unit variation, length,
@@ -121,6 +138,14 @@ econlab/
   cleaning.py       missing values, outliers, filtering, reshaping, dummies
   models.py         OLS, unit roots, ARDL, panel models and their tests
   advanced.py       IV/LIML/GMM, quantile, DiD, VAR, Johansen, ARIMA
+  dpanel.py         dynamic panel GMM (Arellano-Bond / Blundell-Bond)
+  pardl.py          panel ARDL: PMG, MG, DFE and Hausman tests
+  causal.py         regression discontinuity, synthetic control, staggered DiD
+  inference.py      VECM, Engle-Granger, Gregory-Hansen, bootstrap, weak-IV tests,
+                    Fuller LIML, fixed-effects IV
+  codegen.py        the Python replication script
+  statar.py         Stata and R versions of the replication code (statar_extra.py: the
+                    advanced estimators)
   publish.py        journal-style regression tables and exports
   advisor.py        data-structure profile, model recommendations, robustness plans,
                     research-question suggestions and feasibility checks
@@ -180,15 +205,20 @@ data values.
 The **Publish** page turns results into material for a paper:
 
 - **Regression tables**: click *Add to publication table* under any OLS, IV, quantile,
-  panel, difference-in-differences, ARDL or ARIMA result, then combine the models side by
-  side (like Stata's `esttab` or R's `stargazer`). Export LaTeX (booktabs), Word (.docx),
-  HTML, Markdown or CSV.
+  panel, dynamic panel, panel ARDL, DiD, staggered DiD, RD, ARDL or ARIMA result, then
+  combine the models side by side (like Stata's `esttab` or R's `stargazer`). Export LaTeX
+  (booktabs), Word (.docx), PDF, Excel (.xlsx), HTML, Markdown or CSV.
 - **Figures**: coefficient plots, event studies, impulse responses, forecasts, quantile
   processes, CUSUM and data plots, in journal sizes, as PDF/SVG (vector) or 300–600 dpi PNG.
 - **Replication package**: a zip with the raw data, `analysis.py` (every preparation step
   and model, in the order they were done), pinned requirements, a codebook, a README and all
   outputs. Before download, the app runs the script from scratch and checks that it
-  reproduces the results on screen.
+  reproduces the results on screen. The package also has `analysis.do` (Stata) and
+  `analysis.R` with the same models, using the standard community packages (`xtabond2`,
+  `xtpmg`, `csdid`, `rdrobust`, `synth`, `ghansen`; R: `plm`, `fixest`, `did`,
+  `rdrobust`, `Synth`, `urca`). The Stata code was run in Stata 18 and reproduces the app's
+  estimates (pooled mean group can differ slightly, because `xtpmg` builds its sample
+  differently); the R code has not yet been run.
 
 The generated script installs this repository at the exact commit that produced the
 results, so `econlab` (the engine in `econlab/`) is pip-installable:

@@ -29,13 +29,23 @@ pages = {
         st.Page("views/ols.py", title="OLS regression", icon=":material/functions:"),
         st.Page("views/iv.py", title="IV / 2SLS", icon=":material/alt_route:"),
         st.Page("views/quantile.py", title="Quantile regression", icon=":material/stacked_bar_chart:"),
-        st.Page("views/panel.py", title="Panel data", icon=":material/grid_on:"),
+    ],
+    "Panel data": [
+        st.Page("views/panel.py", title="Fixed and random effects", icon=":material/grid_on:"),
+        st.Page("views/dpanel.py", title="Dynamic panel GMM", icon=":material/repeat:"),
+        st.Page("views/pardl.py", title="Panel ARDL (PMG, MG, DFE)", icon=":material/stacked_line_chart:"),
+    ],
+    "Causal inference": [
         st.Page("views/did.py", title="Difference-in-differences", icon=":material/compare_arrows:"),
+        st.Page("views/staggered.py", title="Staggered DiD and event studies", icon=":material/event:"),
+        st.Page("views/rdd.py", title="Regression discontinuity", icon=":material/vertical_align_center:"),
+        st.Page("views/synth.py", title="Synthetic control", icon=":material/join_inner:"),
     ],
     "Time series": [
         st.Page("views/unit_root.py", title="Unit-root tests", icon=":material/timeline:"),
         st.Page("views/ardl.py", title="ARDL and bounds test", icon=":material/stacked_line_chart:"),
         st.Page("views/var.py", title="VAR and Granger", icon=":material/hub:"),
+        st.Page("views/vecm.py", title="Cointegration and VECM", icon=":material/link:"),
         st.Page("views/arima.py", title="ARIMA forecasting", icon=":material/trending_up:"),
     ],
     "Publish": [

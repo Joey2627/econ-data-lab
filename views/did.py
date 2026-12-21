@@ -46,7 +46,8 @@ with st.container(border=True):
         "classic": "Classic 2×2 (treated, post, treated × post)"}.get, key="did_method")
     window = c2.slider("Event-study window (periods before / after)", 2, 10, 5, key="did_window")
     if method == "classic" and tcol:
-        st.caption("With staggered timing, the classic 2×2 uses each unit's own start as its 'post'.")
+        st.caption("The classic 2×2 needs every treated unit to start in the same period; with "
+                   "staggered timing use two-way FE or the Staggered DiD page.")
     go_btn = st.button("Estimate", type="primary",
                        disabled=not ((treated and start) or tcol))
 
@@ -131,6 +132,20 @@ if saved:
     tables = {"Estimate": out.estimate, "Coefficients": out.table, "Trends": out.trends.set_index(ds.time)}
     if out.event is not None:
         tables["Event study"] = out.event.set_index("k")
+    if out.data is not None and ds.entity:
+        d = out.data
+        ctrl = [c for c in d.columns if c not in {ds.entity, ds.time, y, "treated", "post", "D", "first_treat"}]
+        if "treated × post" in out.table.index:
+            bd = d.assign(treated_x_post=d["treated"] * d["post"])
+            ui.bootstrap_panel("did", bd, y, ["treated", "post", "treated_x_post", *ctrl], ds.entity,
+                               labels={**ds.labels, "treated_x_post": "treated × post"},
+                               coefs=["treated_x_post"],
+                               ri=dict(entity=ds.entity, time=ds.time, y=y, treat="D", controls=ctrl))
+        else:
+            tdum = pd.get_dummies(d[ds.time], prefix="t", drop_first=True, dtype=float)
+            ui.bootstrap_panel("did", pd.concat([d, tdum], axis=1), y, ["D", *ctrl, *tdum.columns],
+                               ds.entity, fe=ds.entity, labels=ds.labels, coefs=["D"],
+                               ri=dict(entity=ds.entity, time=ds.time, y=y, treat="D", controls=ctrl))
     ui.credibility("did", f"Difference-in-differences: {lab}", cred.did(out))
     ui.pin_button("did", out, [{"depvar": y, "entity": ds.entity, "time": ds.time}])
     ui.downloads("did", tables)

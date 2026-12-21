@@ -84,12 +84,17 @@ with tab_t:
             st.markdown("##### Preview")
             with st.container(border=True):
                 st.html(pb.to_html(table))
-            c = st.columns(5)
+            c = st.columns(7)
             c[0].download_button("LaTeX (.tex)", pb.to_latex(table), "table.tex", "text/x-tex",
                                  icon=":material/description:", width="stretch")
             c[1].download_button("Word (.docx)", pb.to_docx(table), "table.docx",
                                  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                                  icon=":material/article:", width="stretch")
+            c[5].download_button("PDF", lambda: pb.to_pdf(table), "table.pdf", "application/pdf",
+                                 icon=":material/picture_as_pdf:", width="stretch")
+            c[6].download_button("Excel", lambda: pb.to_xlsx(table), "table.xlsx",
+                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 icon=":material/grid_on:", width="stretch")
             c[2].download_button("HTML", pb.to_html(table), "table.html", "text/html",
                                  icon=":material/code:", width="stretch")
             c[3].download_button("Markdown", pb.to_markdown(table), "table.md", "text/markdown",

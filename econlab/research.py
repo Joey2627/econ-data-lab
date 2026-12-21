@@ -205,6 +205,39 @@ def answer(rq: dict | None, kind: str, out, y_used: str | None = None,
                 a["status"], a["headline"] = "partial", "Tentative support (bounds test inconclusive)"
         return a
 
+    if kind == "vecm":
+        cols = list(out.data.columns)
+        if y not in cols or (x and x not in cols):
+            return na("Include both variables of your research question in the VECM.")
+        b = out.beta.xs("_ce1", level="Relation") if "_ce1" in out.beta.index.get_level_values(0) else None
+        if b is None or not x or cols[0] != y or x not in b.index:
+            return na(f"Put {_name(y, labels)} first (it is normalised to 1) and include "
+                      f"{_name(x or 'x', labels)} to read its long-run effect.")
+        r = b.loc[x]
+        return _coef_answer(rq, -float(r["Coefficient"]), float(r["p-value"]), "long-run effect", labels)
+    if kind == "staggered":
+        o = out.overall.iloc[0]
+        return _coef_answer({**rq, "x": x or "treatment"}, o["Coefficient"], o["p-value"],
+                            "average effect on the treated", {**(labels or {}), "treatment": "the treatment"})
+    if kind == "rdd":
+        e, r = out.estimate.loc["Conventional"], out.estimate.loc["Robust"]
+        return _coef_answer({**rq, "x": x or "treatment"}, e["Coefficient"], r["p-value"],
+                            "effect at the cutoff", {**(labels or {}), "treatment": "crossing the cutoff"})
+    if kind == "synth":
+        post = out.path[out.path.iloc[:, 0] >= out.start]
+        gap = float(post["Gap"].mean())
+        return _coef_answer({**rq, "x": x or "treatment"}, gap, float(out.tests["p-value"].iloc[0]),
+                            f"average post-treatment gap in {out.treated}",
+                            {**(labels or {}), "treatment": "the treatment"})
+    if kind == "pardl":
+        if x not in out.long_run.index:
+            return na(f"{_name(x, labels)} is not among this model's long-run regressors.")
+        r = out.long_run.loc[x]
+        a = _coef_answer(rq, r["Coefficient"], r["p-value"], "long-run effect", labels)
+        if "ECT" in out.short_run.index and out.short_run.loc["ECT", "Coefficient"] >= 0:
+            a["detail"] += " The error-correction term is not negative, so the long run is not reliable."
+        return a
+
     if kind == "quantile":
         t = out.tables[min(out.tables, key=lambda q: abs(q - 0.5))]
         if x not in t.index:

@@ -68,3 +68,36 @@ def test_build_files():
 def test_reference_skips_var():
     assert sr.reference("var", object()) == {}
     assert sr.reference("ols", None) == {}
+
+
+def test_new_models_stata_and_r():
+    """Every advanced estimator gets a Stata and an R block with its main command."""
+    p = _panel()
+    p["policy"] = ((p["country"] < "C04") & (p["year"] >= 2008)).astype(int)
+    p["x2"] = p["y"].cumsum()
+    base = {"entity": "country", "time": "year", "ref": {}}
+    specs = {
+        "dpanel": {"y": "y", "xs": ["NY.GDP.MKTP.KD.ZG"], "lags": 1, "method": "system",
+                   "steps": "two", "gmm_lags": [2, 4], "collapse": True, "endogenous": [],
+                   "predetermined": [], "x_max_lag": 4, "time_effects": True},
+        "pardl": {"y": "y", "xs": ["NY.GDP.MKTP.KD.ZG"], "p": 1, "q": 1, "estimator": "pmg",
+                  "cov": "clustered"},
+        "staggered": {"y": "y", "method": "cs", "control": "never", "covariates": [],
+                      "tcol": "policy", "treat_kind": "treat_col"},
+        "rdd": {"y": "y", "run": "NY.GDP.MKTP.KD.ZG", "cutoff": 0.0, "p": 1, "kernel": "triangular",
+                "bwselect": "mserd", "covariates": None, "cluster": None, "fuzzy": None,
+                "balance": None},
+        "synth": {"y": "y", "treated": "C00", "start": 2008, "donors": None, "predictors": None,
+                  "outcome_lags": None, "in_time_start": None},
+        "vecm": {"cols": ["y", "x2"], "rank": 1, "k_ar_diff": 1, "deterministic": "co",
+                 "steps": 10, "gh_model": "C"},
+    }
+    run = {k: {"title": k, "spec": {**base, **s}, "data": p if k != "vecm" else p[p.country == "C00"]}
+           for k, s in specs.items()}
+    files, skipped = sr.build(run, {})
+    assert not skipped
+    do, r = files["analysis.do"], files["analysis.R"]
+    for cmd in ("xtabond2", "xtpmg", "csdid", "rdrobust", "synth ", "vec "):
+        assert cmd in do, cmd
+    for cmd in ("pgmm(", "att_gt(", "rdrobust(", "dataprep(", "ca.jo("):
+        assert cmd in r, cmd

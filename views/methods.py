@@ -14,9 +14,15 @@ st.markdown(r"""
 | x is endogenous (reverse causality, omitted variables) and you have an instrument | **IV / 2SLS** |
 | Does the effect differ for low vs high values of y? | **Quantile regression** |
 | Many units over time, with unobserved unit differences | **Panel models** |
+| y depends on its own past, many units, few periods | **Dynamic panel GMM** |
+| Long-run relationship in a panel with many periods | **Panel ARDL (PMG / MG / DFE)** |
 | What did a policy or shock do to the units it hit? | **Difference-in-differences** |
+| ... and treatment starts in different years | **Staggered DiD (Callaway-Sant'Anna)** |
+| Treatment depends on a score crossing a cutoff | **Regression discontinuity** |
+| One (or a few) treated units, many untreated | **Synthetic control** |
 | Long-run relationship, mix of I(0) and I(1) variables | **ARDL + bounds test** |
 | Several series that drive each other | **VAR, Granger causality, Johansen** |
+| Several I(1) series tied together in the long run | **Cointegration and VECM** |
 | Forecast one series from its own past | **ARIMA** |
 
 Not sure? The **Model advisor** (under Research) reads your data's structure and variables
@@ -31,7 +37,7 @@ levels risks being spurious.
 
 Every regression page shows the result twice: as a **standard table** (journal layout:
 coefficients with stars, standard errors, t-statistics or 95% intervals in parentheses,
-fixed-effect rows, N and fit; export to LaTeX, Word, HTML or CSV) and as a **detailed table**
+fixed-effect rows, N and fit; export to LaTeX, Word, PDF, Excel, HTML or CSV) and as a **detailed table**
 (coefficient, standard error, t or z, p-value and 95% confidence interval).
 
 ---
@@ -127,6 +133,37 @@ measurement error), OLS is biased. An **instrument** Z must (1) move the endogen
 - **Sargan / Wooldridge / Hansen J** (only with more instruments than endogenous regressors).
   H0: all instruments are valid. Relevance can be tested; exclusion must be argued from
   economics.
+- **Weak-instrument tests.** The Cragg-Donald Wald F (iid errors) and Kleibergen-Paap rk Wald
+  F (robust or clustered errors) are compared with the **Stock-Yogo** critical values: above
+  the 10% maximal-bias value, instruments are strong enough. The Kleibergen-Paap rk LM test
+  (H0: the model is underidentified) should reject.
+- **Fuller LIML** (α = 1 is nearly unbiased, α = 4 minimises mean squared error) is a good
+  choice when instruments are weak.
+- **Fixed-effects IV** removes everything constant about each unit before instrumenting (as
+  Stata's `xtivreg, fe`), optionally with period dummies.
+
+### Dynamic panel GMM (Arellano-Bond / Blundell-Bond)
+$y_{it} = \rho\, y_{i,t-1} + \beta' x_{it} + \mu_i + \varepsilon_{it}$
+With a lagged dependent variable and unit effects, fixed effects is biased when T is small
+(Nickell 1981). **Difference GMM** (Arellano-Bond 1991) first-differences out $\mu_i$ and uses
+lags 2 and deeper of y as instruments; **system GMM** (Blundell-Bond 1998) adds the levels
+equation, which helps when y is persistent. Results match Stata's `xtabond2`.
+- **Two-step** estimates use the Windmeijer (2005) corrected standard errors.
+- **AR(2) test** in first differences should *not* reject (AR(1) usually does).
+- **Hansen J** should not reject, but a p-value near 1 is a warning sign of too many
+  instruments; keep the instrument count below the number of units (Roodman 2009).
+  *Collapse* the instruments to keep the count down.
+- **Bond's bounds**: the GMM coefficient on lagged y should lie between the fixed-effects
+  (biased down) and OLS (biased up) estimates.
+
+### Panel ARDL (PMG, MG and DFE)
+For panels with many periods (T of 20 or more). Each unit has its own short-run dynamics and
+speed of adjustment. **Pooled mean group** (Pesaran, Shin and Smith 1999) restricts the
+long-run coefficients to be equal across units; **mean group** lets everything differ and
+averages; **dynamic fixed effects** pools everything but the intercept. Hausman tests choose
+between them (H0: the restriction is valid, so the more efficient estimator is preferred).
+The **error-correction term** must be negative and significant for a long-run relationship;
+its size gives the share of a gap closed each period, and the half-life. Matches Stata's `xtpmg`.
 
 ### Quantile regression
 Estimates the effect of x on the q-th quantile of y (Koenker & Bassett 1978). If coefficients
@@ -144,6 +181,41 @@ $\delta = (\bar y_{T,after} - \bar y_{T,before}) - (\bar y_{C,after} - \bar y_{C
 - With staggered timing and effects that change over time, two-way FE can be biased (Goodman-Bacon 2021);
   use the event study to judge.
 - Standard errors are clustered by unit.
+- **Few clusters?** With under about 30 units, clustered standard errors are too small. The
+  *Bootstrap* box on the OLS, panel and DiD pages runs the **wild cluster bootstrap**
+  (restricted, Rademacher or Webb weights, as Stata's `boottest`), a pairs bootstrap, and
+  **randomization inference**, which re-assigns treatment across units many times.
+
+### Staggered difference-in-differences
+When units are treated in different years, two-way FE compares newly treated units with
+units treated earlier, which is biased if effects change over time. The **Goodman-Bacon
+decomposition** shows how much weight those "forbidden" comparisons get.
+**Callaway and Sant'Anna (2021)** estimate a separate effect for each group (by start year)
+and period, using never-treated (or not-yet-treated) units as controls, then aggregate them
+into an overall effect, an event study and effects by group and by period. **Sun and Abraham
+(2021)** give an interaction-weighted event study. Matches Stata's `csdid` and R's `did`.
+
+### Regression discontinuity
+When treatment depends on a score crossing a cutoff, units just above and just below are
+alike, so the jump in y at the cutoff is the effect. EconLab fits local polynomials with an
+optimal bandwidth and robust bias-corrected inference (Calonico, Cattaneo and Titiunik 2014),
+as Stata's `rdrobust`.
+- **Density test** (Cattaneo, Jansson and Ma 2020): H0: no bunching at the cutoff. Rejecting
+  suggests units manipulated the score.
+- **Placebo cutoffs** and **covariate balance** at the cutoff should show no jumps.
+- **Bandwidth sensitivity**: the estimate should not depend much on the bandwidth.
+- **Fuzzy RD**: when crossing the cutoff only raises the chance of treatment.
+
+### Synthetic control
+For one treated unit (a country after a reform) and many untreated ones. A weighted average
+of donor units that tracks the treated unit before treatment stands in for what would have
+happened without it (Abadie, Diamond and Hainmueller 2010). The gap after treatment is the
+effect.
+- **Placebo tests** apply the method to every donor; the p-value is the treated unit's rank
+  in post/pre RMSPE ratios.
+- **Leave-one-out** drops each donor with positive weight; **in-time placebos** pretend
+  treatment started earlier.
+- A poor pre-treatment fit (large pre-RMSPE) makes the result unreliable.
 
 ### VAR, Granger causality and Johansen
 A VAR models each variable on lags of itself and of every other variable.
@@ -160,6 +232,17 @@ A VAR models each variable on lags of itself and of every other variable.
 - **Forecasts** with 95% intervals from the estimated VAR.
 - **Johansen** (trace and max-eigenvalue): the number of cointegrating relationships among
   I(1) variables. Rank 0 means none, so use a VAR in differences.
+
+### Cointegration and VECM
+When I(1) series share a long-run relationship, a **vector error-correction model** keeps it:
+$\Delta y_t = \alpha \beta' y_{t-1} + \sum \Gamma_j \Delta y_{t-j} + \varepsilon_t$.
+- **β** holds the long-run (cointegrating) relationships, normalised on the first variable.
+- **α** is the speed of adjustment: how fast each variable moves back toward equilibrium.
+- **Weak exogeneity** (H0: α = 0 for a variable): that variable does not adjust, it drives
+  the system.
+- **Engle-Granger** tests cointegration from the residuals of a levels regression;
+  **Gregory-Hansen** allows one structural break in the relationship.
+- Rank, lags, impulse responses, forecasts and residual diagnostics match Stata's `vec`.
 
 ### ARIMA forecasting
 ARIMA(p, d, q): p autoregressive lags, d differences, q moving-average terms. Automatic mode
@@ -215,7 +298,10 @@ for a paper's data appendix.
 
 ### Software
 Estimates come from [statsmodels](https://www.statsmodels.org) (OLS, unit-root tests, ARDL/UECM,
-bounds test, VAR, ARIMA) and [linearmodels](https://bashtage.github.io/linearmodels/) (panel
-models, IV, LIML and GMM).
+bounds test, VAR, VECM, ARIMA), [linearmodels](https://bashtage.github.io/linearmodels/) (panel
+models, IV, LIML and GMM) and [rdrobust / rddensity](https://rdpackages.github.io) (regression
+discontinuity). Dynamic panel GMM, panel ARDL, Callaway-Sant'Anna, synthetic control, the wild
+cluster bootstrap and the Gregory-Hansen test are EconLab's own code, checked against Stata 18
+(`xtabond2`, `xtpmg`, `csdid`, `synth`, `boottest`, `ghansen`) on published datasets.
 """)
 ui.footer()

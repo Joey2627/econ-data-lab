@@ -102,6 +102,13 @@ if saved and saved[0] == "fit":
         ui.show_stats(out.stats)
     with st.expander("Full linearmodels output"):
         st.code(str(out.result.summary), language=None)
+    if pdata is not None and m in ("fe", "pooled"):
+        ui.bootstrap_panel("panel", pdata, py, pxs, ds.entity, fe=ds.entity if m == "fe" else None,
+                           labels=ds.labels)
+    elif m == "twfe" and pdata is not None:
+        tdum = pd.get_dummies(pdata[ds.time], prefix="t", drop_first=True, dtype=float)
+        ui.bootstrap_panel("panel", pd.concat([pdata, tdum], axis=1), py, [*pxs, *tdum.columns],
+                           ds.entity, fe=ds.entity, labels=ds.labels, coefs=list(pxs))
     rq_x = (ui.get_rq() or {}).get("x")
     key = rq_x if rq_x in pxs else pxs[0]
     ui.credibility("panel", f"Panel, {models.PANEL_MODELS[m].lower()}: {ds.label(py)}",

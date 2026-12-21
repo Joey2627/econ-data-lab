@@ -144,8 +144,19 @@ def panel_code(ds, y, xs, model, cov, units=None, years=None) -> str:
     return "\n".join(lines)
 
 
-def iv_code(ds, y, endog, instr, exog, cov, sample="All", estimator="2sls") -> str:
+def iv_code(ds, y, endog, instr, exog, cov, sample="All", estimator="2sls", fe=False,
+            time_effects=False) -> str:
     lines = _filter(ds.entity, ds.time, one_unit=None if sample == "All" else sample)
+    if fe:
+        lines.append(f"{OUT} = " + call("inference.panel_iv", Raw("d"), ds.entity, ds.time, y, list(endog),
+                                        list(instr), list(exog), cov, time_effects=time_effects,
+                                        estimator=estimator))
+        return "\n".join(lines)
+    if estimator.startswith("fuller"):
+        lines.append(f"{OUT} = " + call("inference.fuller_liml", Raw("d"), y, list(endog), list(instr),
+                                        list(exog), float(estimator.replace("fuller", "") or 1), cov,
+                                        ds.entity))
+        return "\n".join(lines)
     extra = {} if estimator == "2sls" else {"estimator": estimator}
     lines.append(f"{OUT} = " + call("advanced.iv2sls", Raw("d"), y, list(endog), list(instr),
                                     list(exog), cov, ds.entity, **extra))
@@ -191,6 +202,38 @@ def arima_code(ds, unit, y, order, maxp, maxq, steps, alpha) -> str:
     return "\n".join(lines)
 
 
+def dpanel_code(ds, y, xs, kw: dict) -> str:
+    return f"{OUT} = " + call("dpanel.dynamic_gmm", Raw("ds.df"), ds.entity, ds.time, y, list(xs),
+                              **{k: (tuple(v) if isinstance(v, list) and k == "gmm_lags" else v)
+                                 for k, v in kw.items()})
+
+
+def staggered_code(ds, y, tk: dict, control, covs, bootstrap) -> str:
+    return f"{OUT} = " + call("causal.callaway_santanna", Raw("ds.df"), ds.entity, ds.time, y,
+                              control=control, covariates=list(covs) or None,
+                              bootstrap=int(bootstrap), **tk)
+
+
+def rdd_code(ds, y, run, kw: dict) -> str:
+    return f"{OUT} = " + call("causal.rd", Raw("ds.df"), y, run, **kw)
+
+
+def synth_code(ds, y, kw: dict) -> str:
+    return f"{OUT} = " + call("causal.synth", Raw("ds.df"), ds.entity, ds.time, y, **kw)
+
+
+def vecm_code(ds, unit, cols, rank, k_ar_diff, det, steps) -> str:
+    lines = _series(ds, unit, list(cols))
+    lines.append(f"{OUT} = " + call("inference.vecm", Raw(f"d[{lit(list(cols))}].reset_index(drop=True)"),
+                                    list(cols), int(rank), int(k_ar_diff), det, steps=int(steps)))
+    return "\n".join(lines)
+
+
+def pardl_code(ds, y, xs, p, q, estimator, cov) -> str:
+    return f"{OUT} = " + call("pardl.panel_ardl", Raw("ds.df"), ds.entity, ds.time, y, list(xs),
+                              int(p), int(q), estimator, cov)
+
+
 # What to save for each model in the script.
 SAVE = {
     "ols": ["{v}.table", "{v}.stats", "{v}.diagnostics"],
@@ -201,6 +244,12 @@ SAVE = {
     "ardl": ["{v}.table", "{v}.long_run", "{v}.ecm", "{v}.diagnostics"],
     "var": ["{v}.granger", "{v}.irf", "{v}.fevd"],
     "arima": ["{v}.table", "{v}.forecast"],
+    "dpanel": ["{v}.table", "{v}.tests", "{v}.instruments"],
+    "staggered": ["{v}.overall", "{v}.event", "{v}.att_gt", "{v}.tests"],
+    "rdd": ["{v}.estimate", "{v}.sensitivity", "{v}.placebo", "{v}.density", "{v}.bins"],
+    "synth": ["{v}.weights", "{v}.path", "{v}.balance", "{v}.tests", "{v}.placebo_table"],
+    "vecm": ["{v}.beta", "{v}.alpha", "{v}.short_run", "{v}.weak_exog", "{v}.irf", "{v}.forecast"],
+    "pardl": ["{v}.long_run", "{v}.short_run", "{v}.units", "{v}.tests"],
 }
 FIGURE = {
     "did": "figures.event_study({v}.event)",
@@ -246,6 +295,7 @@ def script(ds, models_run: dict, pins: list[dict], table_spec: dict | None = Non
         "import pandas as pd",
         "",
         "from econlab import advanced, cleaning, figures, models, publish",
+        "from econlab import causal, dpanel, inference, pardl",
         "from econlab.data import Dataset, gaps, longest_run, merge_data, prepare, transform",
         "",
         "HERE = Path(__file__).resolve().parent",
@@ -283,7 +333,7 @@ def script(ds, models_run: dict, pins: list[dict], table_spec: dict | None = Non
             notes.append(f"{m['title']}: estimated on an earlier version of the data (later undone "
                          "or replaced), so it is not in the script. Re-run it to include it.")
             continue
-        v = kind if kind not in ("var",) else "var_res"
+        v = kind if kind not in ("var", "dpanel", "pardl") else f"{kind}_res"  # not a module name
         names[kind] = v
         code = m["code"].replace(OUT, v)
         save = "\n".join(f'save_csv({s.format(v=v)}, "{kind}_{s.split(".")[-1]}")' for s in SAVE.get(kind, []))
@@ -345,6 +395,8 @@ def script(ds, models_run: dict, pins: list[dict], table_spec: dict | None = Non
                  '(OUT / "tables" / "table.md").write_text(publish.to_markdown(table), encoding="utf-8")',
                  '(OUT / "tables" / "table.docx").write_bytes(publish.to_docx(table))',
                  '(OUT / "tables" / "table.csv").write_bytes(publish.to_csv(table))',
+                 '(OUT / "tables" / "table.xlsx").write_bytes(publish.to_xlsx(table))',
+                 '(OUT / "tables" / "table.pdf").write_bytes(publish.to_pdf(table))',
                  "with figures.style(**FIG_STYLE):",
                  "    fig = figures.coef_plot(columns, ds.labels)",
                  '    (OUT / "figures" / "coefficients.pdf").write_bytes(figures.save(fig, "pdf"))',
@@ -371,7 +423,7 @@ def requirements(sha: str | None = None) -> str:
     sha = sha or commit()
     pins = []
     for pkg in ("pandas", "numpy", "scipy", "statsmodels", "linearmodels", "matplotlib",
-                "python-docx", "pyarrow", "requests"):
+                "python-docx", "pyarrow", "requests", "openpyxl", "rdrobust", "rddensity"):
         try:
             pins.append(f"{pkg}=={metadata.version(pkg)}")
         except metadata.PackageNotFoundError:

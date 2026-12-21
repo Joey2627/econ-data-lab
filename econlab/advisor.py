@@ -413,22 +413,34 @@ PAGES = {
     "ardl": ("views/ardl.py", "ARDL and bounds test"),
     "var": ("views/var.py", "VAR and Granger causality"),
     "arima": ("views/arima.py", "ARIMA forecasting"),
+    "dpanel": ("views/dpanel.py", "Dynamic panel GMM (Arellano-Bond / Blundell-Bond)"),
+    "pardl": ("views/pardl.py", "Panel ARDL (PMG / MG / DFE)"),
+    "staggered": ("views/staggered.py", "Staggered DiD and event studies"),
+    "rdd": ("views/rdd.py", "Regression discontinuity"),
+    "synth": ("views/synth.py", "Synthetic control"),
+    "vecm": ("views/vecm.py", "Cointegration and VECM"),
 }
 
 # How well each method answers each kind of question, before looking at the data.
 RELEVANCE = {
     "effect": {"ols": 65, "panel": 72, "quantile": 50, "iv": 45, "did": 25, "unit_root": 30,
-               "ardl": 45, "var": 30, "arima": 5},
+               "ardl": 45, "var": 30, "arima": 5, "dpanel": 50, "pardl": 45, "staggered": 20,
+               "rdd": 15, "synth": 15, "vecm": 30},
     "causal": {"ols": 30, "panel": 55, "quantile": 25, "iv": 72, "did": 75, "unit_root": 25,
-               "ardl": 25, "var": 25, "arima": 0},
+               "ardl": 25, "var": 25, "arima": 0, "dpanel": 45, "pardl": 20, "staggered": 70,
+               "rdd": 45, "synth": 60, "vecm": 20},
     "longrun": {"ols": 25, "panel": 35, "quantile": 10, "iv": 15, "did": 5, "unit_root": 60,
-                "ardl": 82, "var": 65, "arima": 10},
+                "ardl": 82, "var": 65, "arima": 10, "dpanel": 45, "pardl": 70, "staggered": 5,
+                "rdd": 0, "synth": 5, "vecm": 78},
     "dynamic": {"ols": 20, "panel": 30, "quantile": 10, "iv": 15, "did": 10, "unit_root": 60,
-                "ardl": 68, "var": 82, "arima": 25},
+                "ardl": 68, "var": 82, "arima": 25, "dpanel": 72, "pardl": 60, "staggered": 25,
+                "rdd": 0, "synth": 10, "vecm": 72},
     "forecast": {"ols": 15, "panel": 10, "quantile": 10, "iv": 5, "did": 5, "unit_root": 60,
-                 "ardl": 35, "var": 68, "arima": 82},
+                 "ardl": 35, "var": 68, "arima": 82, "dpanel": 10, "pardl": 15, "staggered": 0,
+                 "rdd": 0, "synth": 5, "vecm": 60},
     None: {"ols": 55, "panel": 55, "quantile": 40, "iv": 35, "did": 35, "unit_root": 50,
-           "ardl": 50, "var": 45, "arima": 40},
+           "ardl": 50, "var": 45, "arima": 40, "dpanel": 35, "pardl": 35, "staggered": 25,
+           "rdd": 15, "synth": 25, "vecm": 35},
 }
 
 WHAT = {
@@ -443,6 +455,18 @@ WHAT = {
     "ardl": "short- and long-run effects, with a bounds test for a long-run relationship",
     "var": "how several series feed back into each other: Granger causality, impulse responses",
     "arima": "a forecast of y from its own past",
+    "dpanel": "effects in a dynamic panel (y depends on its own past), instrumenting the lagged "
+              "outcome with deeper lags (Arellano-Bond / Blundell-Bond GMM)",
+    "pardl": "a long-run relationship common to all units with unit-specific short-run dynamics "
+             "and speed of adjustment (pooled mean group)",
+    "staggered": "treatment effects when units adopt at different dates, without the bias of "
+                 "two-way fixed effects (Callaway-Sant'Anna, Sun-Abraham)",
+    "rdd": "the causal effect at a cutoff in a running variable (a threshold rule decides "
+           "treatment)",
+    "synth": "the effect on one treated unit, compared with a weighted mix of untreated units "
+             "that tracked it before treatment",
+    "vecm": "long-run (cointegrating) relationships among I(1) series and how each variable "
+            "adjusts back to them",
 }
 
 FIT = [(75, "Best fit"), (55, "Good choice"), (35, "Possible"), (1, "Weak fit"),
@@ -524,6 +548,11 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
             block(k, "Needs observations over time for one unit; your data are a cross-section.")
         block("panel", f"Needs the same {plural(u)} observed in several periods.")
         block("did", "Needs treated and untreated units observed before and after a change.")
+        for k in ("dpanel", "pardl", "staggered", "synth"):
+            block(k, f"Needs the same {plural(u)} observed in several periods.")
+        block("vecm", "Needs time series.")
+        add("rdd", 5, caution="Only if treatment is decided by a cutoff in a running variable "
+            "(a score, an age, a population threshold).")
         add("ols", 12, "Cross-sectional data are OLS's home ground.",
             setting="Standard errors: robust (HC1), or HC3 in small samples.")
         add("quantile", 5)
@@ -531,6 +560,10 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
     elif p.structure == "time_series":
         block("panel", "Needs several units; your data follow a single unit over time.")
         block("did", "Needs treated and comparison units; a single series has no comparison group.")
+        for k in ("dpanel", "pardl", "staggered", "synth"):
+            block(k, "Needs several units; your data follow a single unit over time.")
+        block("rdd", "Needs many units on both sides of a cutoff.")
+        add("vecm", 10, f"Your data are a single time series ({p.n_periods} periods).")
         add("ols", -10, caution="With trending series, OLS in levels can find spurious relationships.",
             setting="Standard errors: Newey-West (HAC).")
         for k in ("ardl", "var", "arima", "unit_root"):
@@ -547,24 +580,47 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
             "page unless you add unit dummies.",
             setting=f"If you use it: standard errors clustered by {u}.")
         if p.long_panel and T >= 25:
-            for k in ("ardl", "var", "arima"):
+            for k in ("ardl", "var", "arima", "vecm"):
                 add(k, 0, f"With {int(T)} periods per {u} you can estimate it {u} by {u} "
                     f"(choose one {u} on the page).")
         elif T < 20:
-            for k in ("ardl", "var", "arima"):
+            for k in ("ardl", "var", "arima", "vecm"):
                 add(k, -25, caution=f"Only about {int(T)} periods per {u}: too short for "
                     "lag-based time-series models.")
             add("unit_root", -20, caution="Unit-root tests have little power with so few periods.")
         if p.n_units < 20:
-            add("did", -5, caution=f"With {p.n_units} {U}, clustered inference for DiD is fragile.")
+            add("did", -5, caution=f"With {p.n_units} {U}, clustered inference for DiD is fragile.",
+                setting="Wild cluster bootstrap p-values (on the OLS and panel pages) are more "
+                        "reliable with few clusters.")
+        # dynamic panel GMM: short, wide panels
+        if T <= 15 and p.n_units >= 20:
+            add("dpanel", 20, f"A short, wide panel ({p.n_units} {U}, about {int(T)} periods): with a "
+                "lagged outcome, fixed effects are biased (Nickell 1981) and GMM is the standard fix.",
+                setting="System GMM, collapsed instruments, two-step with Windmeijer errors; check "
+                        "AR(2) and Hansen, and keep instruments below the number of units.")
+        elif T > 25:
+            add("dpanel", -15, caution=f"With about {int(T)} periods per {u}, the fixed-effects bias "
+                "is small and GMM instruments multiply; panel ARDL or fixed effects with a lag "
+                "suit long panels better.")
+        if p.n_units < 20:
+            add("dpanel", -20, caution=f"GMM needs many {U}; with {p.n_units} the Hansen test and "
+                "the two-step errors are unreliable.")
+        # panel ARDL: long panels
+        if T >= 20 and p.n_units >= 5:
+            add("pardl", 15, f"A long panel (about {int(T)} periods per {u}) is what pooled mean "
+                "group needs to estimate each unit's short-run dynamics.",
+                setting="Start with ARDL(1,1); compare PMG with MG using the Hausman test.")
+        elif T < 15:
+            add("pardl", -35, caution=f"About {int(T)} periods per {u} is too short to estimate "
+                f"short-run dynamics {u} by {u}.")
 
     # 2. Series length
     if p.structure == "time_series":
         if T < 20:
-            for k in ("ardl", "var", "arima"):
+            for k in ("ardl", "var", "arima", "vecm"):
                 add(k, -30, caution=f"Only {int(T)} periods: estimates and tests will be unreliable.")
         elif T < 35:
-            for k in ("ardl", "var"):
+            for k in ("ardl", "var", "vecm"):
                 add(k, -8, caution=f"{int(T)} periods is short: keep lags and variables few.")
         for k in ("ardl", "var"):
             add(k, 0, setting=f"Maximum lags: {_lags(p.frequency)} for {p.frequency or 'your'} data.")
@@ -579,6 +635,10 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
             add("unit_root", 15, "Some variables look I(2): confirm on the Unit-root tests page "
                 "before modelling.")
         if orders == {"I(1)"}:
+            add("vecm", 15, "All the variables look I(1): a VECM models their long-run "
+                "relationship and how each adjusts to it, after the Johansen test.",
+                setting="Pick the rank with the trace test; test weak exogeneity of each variable.")
+            add("pardl", 5)
             add("var", 8, "All the variables look I(1): the Johansen test (on the VAR page) "
                 "checks for cointegration.")
             add("ardl", 5, "ARDL handles I(1) variables and tests for a long-run relationship.")
@@ -589,12 +649,16 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
             add("var", 0, setting="Run Johansen first; if there is no cointegration, estimate the "
                 "VAR in differences.")
         elif {"I(0)", "I(1)"} <= orders:
+            add("pardl", 10, "Panel ARDL, like ARDL, is valid for a mix of I(0) and I(1) variables.")
+            add("vecm", -15, caution="A VECM needs every variable I(1).")
             add("ardl", 15, f"Your variables are a mix ({label}): ARDL with the bounds test is "
                 "valid for any mix of I(0) and I(1) variables (Pesaran, Shin and Smith 2001).")
             add("var", -8, caution="A VAR needs all variables stationary (difference the I(1) ones) "
                 "or all I(1) for Johansen.")
             add("unit_root", 5)
         elif orders == {"I(0)"}:
+            add("vecm", -25, caution="The variables look stationary: there is nothing to "
+                "cointegrate. Use a VAR in levels.")
             add("var", 6, "All the variables look stationary, so a VAR in levels is fine.")
             add("ols", 4, "The variables look stationary, so a regression in levels is not "
                 "spurious.")
@@ -613,7 +677,7 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
                 "coefficients are changes in probability.")
             add("panel", 0, caution=f"{y.label} is 0/1: a linear probability model.")
             block("quantile", f"{y.label} is 0/1, so its quantiles are only 0 or 1.")
-            for k in ("ardl", "var", "arima"):
+            for k in ("ardl", "var", "arima", "vecm"):
                 add(k, -20, caution=f"{y.label} is 0/1, which these models do not describe well.")
         elif y.kind == "skewed":
             add("quantile", 12, f"{y.label} is right-skewed, so effects may differ between the "
@@ -638,6 +702,23 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
                 "treatment shape difference-in-differences needs.")
     if treat and qtype in ("causal", None) and p.structure == "panel":
         t = treat[0].treatment
+        if t["staggered"]:
+            add("staggered", 30, f"'{treat[0].label}' starts in different years for different "
+                f"{U}: Callaway-Sant'Anna and Sun-Abraham avoid the bias of two-way fixed effects "
+                "with staggered adoption.",
+                setting="Never-treated units as controls if there are enough; otherwise not yet "
+                        "treated. Look at the Goodman-Bacon decomposition of the TWFE estimate.")
+        else:
+            add("staggered", 5, setting="With a single start date the classic DiD page is enough.")
+        if 1 <= len(t["treated"]) <= 3 and len(t["never"]) >= 5:
+            add("synth", 30, f"Only {len(t['treated'])} treated {u if len(t['treated']) == 1 else U}"
+                f" and {len(t['never'])} untreated: synthetic control builds the comparison from a "
+                "weighted mix of them.",
+                setting="Use a long pre-treatment period; check the pre-treatment fit and the "
+                        "placebo (permutation) p-value.")
+        elif len(t["treated"]) > 10:
+            add("synth", -10, caution=f"With {len(t['treated'])} treated {U}, DiD uses them all at "
+                "once; synthetic control handles one at a time.")
         add("did", 15 if x is None or not x.treatment else 0,
             f"'{treat[0].label}' looks like a treatment: {len(t['treated'])} treated {U}, "
             f"{len(t['never'])} never treated.",
@@ -649,6 +730,12 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
     elif qtype == "causal" and p.structure == "panel":
         add("did", -10, caution="No 0/1 treatment variable found. You can still define the "
             "treated units and the start date on the DiD page.")
+        add("staggered", -15, caution="Needs a 0/1 treatment variable that switches on at "
+            "different dates.")
+        add("synth", -5, caution="Pick the treated unit and the start date on the page.")
+    if qtype == "causal":
+        add("rdd", 0, caution="Only if a cutoff rule assigns treatment (a score threshold, an "
+            "eligibility age, a population limit); otherwise it does not apply.")
     if qtype == "causal":
         add("iv", 0, caution="Only if you have a credible instrument: a variable that moves x but "
             "affects y through no other channel. Weak or invalid instruments make IV worse than OLS.",
@@ -663,7 +750,7 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
             add(k, -15, caution=f"Only {p.n_obs} observations: estimates will be imprecise.")
 
     # unit-root testing is a first step, not an answer
-    ts_top = max((R[k].score for k in ("ardl", "var", "arima")), default=0)
+    ts_top = max((R[k].score for k in ("ardl", "var", "arima", "vecm", "pardl")), default=0)
     first_step = bool(R["unit_root"].score) and ts_top >= 40
     if first_step:
         R["unit_root"].why.insert(0, "Do this first: it tells you whether to use levels or "
@@ -674,6 +761,7 @@ def recommend(p: Profile, rq: dict | None = None) -> list[Rec]:
         r.fit = _fit(r.score)
     if first_step:
         R["unit_root"].fit = "Do first"
+    for r in recs:
         if not r.why and r.score >= 35:
             r.why.append(f"It estimates {r.what}.")
     return sorted(recs, key=lambda r: -r.score)

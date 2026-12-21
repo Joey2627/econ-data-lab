@@ -24,6 +24,75 @@ from econlab.interpret import _join, _name, num, plural
 
 # key -> (in-text citation, full reference, APA style)
 REFS: dict[str, tuple[str, str]] = {
+    "arellano_bond_1991": ("Arellano & Bond, 1991", "Arellano, M., & Bond, S. (1991). Some tests of "
+                           "specification for panel data: Monte Carlo evidence and an application "
+                           "to employment equations. Review of Economic Studies, 58(2), 277–297."),
+    "blundell_bond_1998": ("Blundell & Bond, 1998", "Blundell, R., & Bond, S. (1998). Initial "
+                           "conditions and moment restrictions in dynamic panel data models. "
+                           "Journal of Econometrics, 87(1), 115–143."),
+    "windmeijer_2005": ("Windmeijer, 2005", "Windmeijer, F. (2005). A finite sample correction for "
+                        "the variance of linear efficient two-step GMM estimators. Journal of "
+                        "Econometrics, 126(1), 25–51."),
+    "roodman_2009": ("Roodman, 2009", "Roodman, D. (2009). How to do xtabond2: An introduction to "
+                     "difference and system GMM in Stata. Stata Journal, 9(1), 86–136."),
+    "nickell_1981": ("Nickell, 1981", "Nickell, S. (1981). Biases in dynamic models with fixed "
+                     "effects. Econometrica, 49(6), 1417–1426."),
+    "pss_1999": ("Pesaran et al., 1999", "Pesaran, M. H., Shin, Y., & Smith, R. P. (1999). Pooled "
+                 "mean group estimation of dynamic heterogeneous panels. Journal of the American "
+                 "Statistical Association, 94(446), 621–634."),
+    "pesaran_smith_1995": ("Pesaran & Smith, 1995", "Pesaran, M. H., & Smith, R. (1995). Estimating "
+                           "long-run relationships from dynamic heterogeneous panels. Journal of "
+                           "Econometrics, 68(1), 79–113."),
+    "kleibergen_paap_2006": ("Kleibergen & Paap, 2006", "Kleibergen, F., & Paap, R. (2006). "
+                             "Generalized reduced rank tests using the singular value "
+                             "decomposition. Journal of Econometrics, 133(1), 97–126."),
+    "fuller_1977": ("Fuller, 1977", "Fuller, W. A. (1977). Some properties of a modification of "
+                    "the limited information estimator. Econometrica, 45(4), 939–953."),
+    "cct_2014": ("Calonico et al., 2014", "Calonico, S., Cattaneo, M. D., & Titiunik, R. (2014). "
+                 "Robust nonparametric confidence intervals for regression-discontinuity designs. "
+                 "Econometrica, 82(6), 2295–2326."),
+    "cattaneo_jansson_ma_2020": ("Cattaneo et al., 2020", "Cattaneo, M. D., Jansson, M., & Ma, X. "
+                                 "(2020). Simple local polynomial density estimators. Journal of "
+                                 "the American Statistical Association, 115(531), 1449–1455."),
+    "mccrary_2008": ("McCrary, 2008", "McCrary, J. (2008). Manipulation of the running variable in "
+                     "the regression discontinuity design: A density test. Journal of "
+                     "Econometrics, 142(2), 698–714."),
+    "cattaneo_idrobo_titiunik_2020": ("Cattaneo et al., 2020b", "Cattaneo, M. D., Idrobo, N., & "
+                                      "Titiunik, R. (2020). A practical introduction to regression "
+                                      "discontinuity designs: Foundations. Cambridge University "
+                                      "Press."),
+    "abadie_2010": ("Abadie et al., 2010", "Abadie, A., Diamond, A., & Hainmueller, J. (2010). "
+                    "Synthetic control methods for comparative case studies: Estimating the effect "
+                    "of California's tobacco control program. Journal of the American Statistical "
+                    "Association, 105(490), 493–505."),
+    "abadie_2021": ("Abadie, 2021", "Abadie, A. (2021). Using synthetic controls: Feasibility, data "
+                    "requirements, and methodological aspects. Journal of Economic Literature, "
+                    "59(2), 391–425."),
+    "callaway_santanna_2021": ("Callaway & Sant'Anna, 2021", "Callaway, B., & Sant'Anna, P. H. C. "
+                               "(2021). Difference-in-differences with multiple time periods. "
+                               "Journal of Econometrics, 225(2), 200–230."),
+    "sun_abraham_2021": ("Sun & Abraham, 2021", "Sun, L., & Abraham, S. (2021). Estimating dynamic "
+                         "treatment effects in event studies with heterogeneous treatment "
+                         "effects. Journal of Econometrics, 225(2), 175–199."),
+    "engle_granger_1987": ("Engle & Granger, 1987", "Engle, R. F., & Granger, C. W. J. (1987). "
+                           "Co-integration and error correction: Representation, estimation, and "
+                           "testing. Econometrica, 55(2), 251–276."),
+    "gregory_hansen_1996": ("Gregory & Hansen, 1996", "Gregory, A. W., & Hansen, B. E. (1996). "
+                            "Residual-based tests for cointegration in models with regime shifts. "
+                            "Journal of Econometrics, 70(1), 99–126."),
+    "johansen_1995": ("Johansen, 1995", "Johansen, S. (1995). Likelihood-based inference in "
+                      "cointegrated vector autoregressive models. Oxford University Press."),
+    "cgm_2008": ("Cameron et al., 2008", "Cameron, A. C., Gelbach, J. B., & Miller, D. L. (2008). "
+                 "Bootstrap-based improvements for inference with clustered errors. Review of "
+                 "Economics and Statistics, 90(3), 414–427."),
+    "mackinnon_webb_2017": ("MacKinnon & Webb, 2017", "MacKinnon, J. G., & Webb, M. D. (2017). Wild "
+                            "bootstrap inference for wildly different cluster sizes. Journal of "
+                            "Applied Econometrics, 32(2), 233–254."),
+    "young_2019": ("Young, 2019", "Young, A. (2019). Channeling Fisher: Randomization tests and the "
+                   "statistical insignificance of seemingly significant experimental results. "
+                   "Quarterly Journal of Economics, 134(2), 557–598."),
+    "efron_tibshirani_1993": ("Efron & Tibshirani, 1993", "Efron, B., & Tibshirani, R. J. (1993). "
+                              "An introduction to the bootstrap. Chapman & Hall."),
     "white_1980": ("White, 1980", "White, H. (1980). A heteroskedasticity-consistent covariance "
                    "matrix estimator and a direct test for heteroskedasticity. Econometrica, 48(4), "
                    "817–838."),
@@ -213,7 +282,8 @@ ARDL_CASES = {1: "no intercept and no trend", 2: "a restricted intercept and no 
               5: "an unrestricted intercept and an unrestricted trend"}
 VAR_TREND = {"n": "no deterministic terms", "c": "a constant", "ct": "a constant and a linear trend",
              "ctt": "a constant, a linear and a quadratic trend"}
-ORDER = ["ols", "panel", "iv", "quantile", "did", "ardl", "var", "arima"]
+ORDER = ["ols", "panel", "dpanel", "iv", "quantile", "did", "staggered", "rdd", "synth", "ardl",
+         "pardl", "var", "vecm", "arima"]
 
 
 def _sample(entry: dict, unit_word: str) -> str:
@@ -276,20 +346,33 @@ def model_paragraph(entry: dict, labels: dict, prof: advisor.Profile, cite: _Cit
         est = spec.get("estimator", "2sls")
         est_w = {"2sls": "two-stage least squares (2SLS)",
                  "liml": "limited-information maximum likelihood (LIML)",
-                 "gmm": "efficient two-step GMM"}.get(est, est)
+                 "gmm": "efficient two-step GMM",
+                 "fuller1": "Fuller's modified LIML with α = 1 {c}, which is nearly unbiased "
+                            "when instruments are weak",
+                 "fuller4": "Fuller's modified LIML with α = 4 {c}, which minimises mean "
+                            "squared error"}.get(est, est)
+        if est.startswith("fuller"):
+            est_w = est_w.format(c=cite("fuller_1977"))
+        fe_iv = bool(spec.get("fe")) and not est.startswith("fuller") and spec.get("cov") != "kernel"
         txt = (f"To address the endogeneity of {_names(spec.get('endog'), labels)}, we estimate the "
                f"effect on {y} by {est_w}"
                + (" " + cite("hansen_1982") if est == "gmm" else "")
+               + (f" on the within-{u} (fixed-effects) transformation"
+                  + (", with period dummies" if spec.get("time_effects") else "") if fe_iv else "")
                + f", instrumenting with {_names(spec.get('instr'), labels)}"
                + (f" and controlling for {_names(spec.get('exog'), labels)}" if spec.get("exog") else "")
                + f". Inference uses {_cov(k, spec.get('cov'), u, cite)}. Instrument strength is "
-               f"judged by the first-stage F statistic {cite('stock_yogo_2005')}, and we report the "
+               f"judged by the first-stage F statistic, the Cragg-Donald and Kleibergen-Paap rk "
+               f"Wald F statistics compared with the Stock-Yogo critical values "
+               f"{cite('stock_yogo_2005', 'kleibergen_paap_2006')}, and we report the "
                f"Anderson-Rubin test, which remains valid with weak instruments "
                f"{cite('anderson_rubin_1949')}.")
         if len(spec.get("instr") or []) > len(spec.get("endog") or []):
             txt += (" With more instruments than endogenous regressors, the overidentifying "
                     f"restrictions are tested {cite('sargan_1958', 'hansen_1982')}.")
-        eq = r"y_{i} = \beta x_{i} + \gamma' w_{i} + \varepsilon_{i}, \quad x_{i} = \pi' z_{i} + \delta' w_{i} + v_{i}"
+        eq = (r"y_{it} = \beta x_{it} + \gamma' w_{it} + \mu_i + \varepsilon_{it}, \quad x_{it} = \pi' z_{it} + \delta' w_{it} + \eta_i + v_{it}"
+              if fe_iv else
+              r"y_{i} = \beta x_{i} + \gamma' w_{i} + \varepsilon_{i}, \quad x_{i} = \pi' z_{i} + \delta' w_{i} + v_{i}")
     elif k == "quantile":
         qs = ", ".join(f"{q:g}" for q in spec.get("qs", []))
         txt = (f"To see whether the relationship differs across the distribution of {y}, we "
@@ -355,12 +438,132 @@ def model_paragraph(entry: dict, labels: dict, prof: advisor.Profile, cite: _Cit
                f"{int(round(100 * spec.get('level', 0.95)))}% prediction intervals; the residuals "
                f"are checked for remaining autocorrelation {cite('ljung_box_1978')}.")
         eq = r"\phi(L)(1-L)^d y_t = c + \theta(L)\varepsilon_t"
+    elif k in EXTRA_PARAGRAPHS:
+        txt, eq = EXTRA_PARAGRAPHS[k](spec, y, labels, u, cite)
     else:
         txt = f"We estimate {entry.get('title', k)}."
     txt += on
     rec = advisor.fit_for(k, prof, _model_rq(spec, rq))
     why = [_academic(w) for w in (rec.why if rec else [])]
     return txt + (f"\n\n$$ {eq} $$" if eq else ""), why
+
+
+# --- the advanced estimators ---------------------------------------------------------------
+
+def _p_dpanel(spec, y, labels, u, cite):
+    sysm = spec.get("method", "system") == "system"
+    lags = int(spec.get("lags", 1))
+    txt = (f"Because {y} depends on its own past, a fixed-effects regression with a lagged outcome "
+           f"is biased when the number of periods is small {cite('nickell_1981')}. We therefore "
+           f"estimate a dynamic panel model with {lags} lag{'s' if lags > 1 else ''} of {y} and "
+           f"{_names(spec.get('xs'), labels)} by "
+           + ("system GMM " + cite("blundell_bond_1998") + ", which combines the equation in first "
+              "differences, instrumented with lagged levels, with the equation in levels, "
+              "instrumented with lagged differences"
+              if sysm else "difference GMM " + cite("arellano_bond_1991") + ", instrumenting the "
+              "first-differenced equation with lagged levels")
+           + ". " + ("The two-step estimator is used with the finite-sample correction of the "
+                     "standard errors of " + cite("windmeijer_2005")
+                     if spec.get("steps", "two") == "two" else "The one-step estimator is used with "
+                     "standard errors robust to heteroskedasticity and serial correlation within "
+                     + plural(u))
+           + (". Instruments are collapsed to keep their number below the number of "
+              + plural(u) + " " + cite("roodman_2009") if spec.get("collapse", True) else "")
+           + (", and period dummies absorb common shocks" if spec.get("time_effects", True) else "")
+           + ". Instrument validity is assessed with the Arellano-Bond test for second-order serial "
+             "correlation in the differenced errors and the Hansen test of overidentifying "
+             "restrictions" + (", with a difference-in-Hansen test for the levels instruments"
+                               if sysm else "") + ".")
+    eq = r"y_{it} = \rho\, y_{i,t-1} + \beta' x_{it} + \mu_i + \tau_t + \varepsilon_{it}"
+    return txt, eq
+
+
+def _p_pardl(spec, y, labels, u, cite):
+    est = spec.get("estimator", "pmg")
+    w = {"pmg": "the pooled mean group (PMG) estimator " + cite("pss_1999") + ", which constrains "
+                "the long-run coefficients to be equal across " + plural(u) + " while letting the "
+                "short-run coefficients, the speed of adjustment and the intercepts differ",
+         "mg": "the mean group (MG) estimator " + cite("pesaran_smith_1995") + ", which estimates "
+               "the model " + u + " by " + u + " and averages the coefficients",
+         "dfe": "dynamic fixed effects (DFE), which pools all coefficients except the " + u
+                + " intercepts"}[est]
+    txt = (f"We estimate the long-run relationship between {y} and {_names(spec.get('xs'), labels)} "
+           f"with an ARDL({', '.join(str(v) for v in [spec.get('p', 1)] + [spec.get('q', 1)] * max(1, len(spec.get('xs') or [])))}) "
+           "model in error-correction form, "
+           f"using {w}. The choice between PMG, MG and DFE is guided by Hausman tests "
+           f"{cite('hausman_1978')} of whether the long-run coefficients are homogeneous; a negative "
+           "and significant error-correction coefficient indicates a long-run relationship.")
+    eq = (r"\Delta y_{it} = \phi_i (y_{i,t-1} - \theta' x_{it}) + \sum_j \lambda_{ij} \Delta "
+          r"y_{i,t-j} + \sum_j \delta_{ij}' \Delta x_{i,t-j} + \mu_i + \varepsilon_{it}")
+    return txt, eq
+
+
+def _p_staggered(spec, y, labels, u, cite):
+    m = spec.get("method", "cs")
+    ctrl = "never-treated" if spec.get("control", "never") == "never" else "not-yet-treated"
+    if m == "sa":
+        txt = (f"Because {plural(u)} adopt the treatment at different dates, a two-way fixed-effects "
+               f"event study can be contaminated by effects from other periods. We use the "
+               f"interaction-weighted estimator of {cite('sun_abraham_2021')}, which estimates "
+               f"cohort-specific effects relative to {ctrl} {plural(u)} and averages them with "
+               "cohort shares as weights.")
+        eq = r"y_{it} = \alpha_i + \lambda_t + \sum_{e} \sum_{\ell \neq -1} \delta_{e,\ell} 1\{E_i = e\} D^{\ell}_{it} + \varepsilon_{it}"
+    elif m == "bacon":
+        txt = (f"To assess the two-way fixed-effects estimate under staggered adoption, we decompose "
+               f"it into its underlying 2×2 comparisons {cite('goodman_bacon_2021')}, showing how much "
+               "weight falls on comparisons that use already-treated units as controls.")
+        eq = ""
+    else:
+        txt = (f"Because {plural(u)} adopt the treatment at different dates, we estimate group-time "
+               f"average treatment effects with the estimator of {cite('callaway_santanna_2021')}, "
+               f"comparing each adoption cohort with {ctrl} {plural(u)}, and aggregate them into an "
+               "overall effect and an event-study profile. Standard errors come from a multiplier "
+               f"bootstrap clustered by {u}.")
+        eq = r"ATT(g,t) = E[Y_t - Y_{g-1} \mid G = g] - E[Y_t - Y_{g-1} \mid C = 1]"
+    return txt, eq
+
+
+def _p_rdd(spec, y, labels, u, cite):
+    run = _name(spec.get("run", "the running variable"), labels)
+    txt = (f"We estimate the effect on {y} at the cutoff {spec.get('cutoff', 0)} of {run} with a "
+           + ("fuzzy " if spec.get("fuzzy") else "sharp ")
+           + f"regression discontinuity design: a local polynomial of order {spec.get('p', 1)} with a "
+           f"{spec.get('kernel', 'triangular')} kernel on each side of the cutoff, the MSE-optimal "
+           f"bandwidth, and robust bias-corrected confidence intervals {cite('cct_2014')}. We test "
+           f"for manipulation of {run} with a density test {cite('cattaneo_jansson_ma_2020')} and "
+           f"check placebo cutoffs and bandwidth sensitivity {cite('cattaneo_idrobo_titiunik_2020')}.")
+    eq = r"\tau = \lim_{x \downarrow c} E[Y \mid X = x] - \lim_{x \uparrow c} E[Y \mid X = x]"
+    return txt, eq
+
+
+def _p_synth(spec, y, labels, u, cite):
+    txt = (f"To estimate the effect on {y} in {spec.get('treated', 'the treated ' + u)} from "
+           f"{spec.get('start', 'the treatment date')}, we build a synthetic control "
+           f"{cite('abadie_2010', 'abadie_2021')}: a weighted average of untreated {plural(u)} "
+           f"(non-negative weights summing to one) chosen to reproduce the treated {u}'s "
+           "pre-treatment path. The effect is the post-treatment gap between the two. Inference "
+           f"uses in-space placebos: the same method applied to every untreated {u}, ranking the "
+           "ratio of post- to pre-treatment root mean squared prediction error.")
+    eq = r"\hat\tau_t = Y_{1t} - \sum_{j=2}^{J+1} w_j^* Y_{jt}"
+    return txt, eq
+
+
+def _p_vecm(spec, y, labels, u, cite):
+    cols = _names(spec.get("cols"), labels)
+    r = spec.get("rank", 1)
+    txt = (f"Having found cointegration among {cols} with the Johansen trace test "
+           f"{cite('johansen_1991')}, we estimate a vector error-correction model with "
+           f"{r} cointegrating relation{'s' if r != 1 else ''} and {spec.get('k_ar_diff', 1)} lagged "
+           f"difference{'s' if spec.get('k_ar_diff', 1) != 1 else ''} {cite('johansen_1995')}. The "
+           "cointegrating vector gives the long-run relationship (normalised on the first "
+           "variable), the adjustment coefficients show which variables move back towards it, and "
+           "likelihood-ratio tests of weak exogeneity test whether each variable adjusts.")
+    eq = r"\Delta y_t = \alpha \beta' y_{t-1} + \sum_{i=1}^{k-1} \Gamma_i \Delta y_{t-i} + \mu + \varepsilon_t"
+    return txt, eq
+
+
+EXTRA_PARAGRAPHS = {"dpanel": _p_dpanel, "pardl": _p_pardl, "staggered": _p_staggered,
+                    "rdd": _p_rdd, "synth": _p_synth, "vecm": _p_vecm}
 
 
 def _title(t: str) -> str:

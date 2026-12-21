@@ -57,7 +57,9 @@ def column_from(kind: str, out, labels: dict | None = None, depvar: str = "", na
         fs = out.first_stage["First-stage F"]
         return Column(name or "2SLS", dv, _coefs(out.table),
                       {"Instrumented": ", ".join(labels.get(i, i) for i in out.first_stage.index)},
-                      {"Observations": out.nobs, "R²": s["R-squared"],
+                      {"Observations": out.nobs,
+                       **({"R²": s["R-squared"]} if "R-squared" in s else
+                          {"Within R²": s.get("R-squared (within)", float("nan"))}),
                        "First-stage F (min.)": float(fs.min())}, se_note, kind)
     if kind == "quantile":
         q = kw.get("q") or min(out.tables, key=lambda v: abs(v - 0.5))
@@ -115,6 +117,59 @@ def column_from(kind: str, out, labels: dict | None = None, depvar: str = "", na
         return Column(name or out.stats.loc["Model", "Value"].split(" ")[0], dv, _coefs(out.table),
                       {}, {"Observations": int(out.stats.loc["Observations", "Value"]),
                            "AIC": float(out.stats.loc["AIC", "Value"])}, se_note, kind)
+    if kind == "staggered":
+        t = out.overall.rename(columns={"z": "stat"})[["Coefficient", "Std. error", "p-value", "stat"]]
+        t = t.iloc[:1].rename(index={t.index[0]: "ATT (Callaway-Sant'Anna)"})
+        s = out.stats["Value"]
+        return Column(name or "CS DiD", dv, t, {"Comparison group": str(s.get("Comparison group", ""))},
+                      {"Observations": int(s.get("Observations", 0)), "Units": int(s.get("Units", 0)),
+                       "Cohorts": int(s.get("Treatment cohorts", 0))},
+                      se_note or "Clustered by unit", kind)
+    if kind == "rdd":
+        e = out.estimate
+        conv, rob = e.loc["Conventional"], e.loc["Robust"]
+        t = pd.DataFrame({"Coefficient": [conv["Coefficient"]], "Std. error": [rob["Std. error"]],
+                          "p-value": [rob["p-value"]], "stat": [rob["z"]]},
+                         index=["RD estimate" if not out.fuzzy else "RD estimate (fuzzy)"])
+        s = out.stats["Value"]
+        h = out.h if np.isscalar(out.h) else float(np.mean(out.h))
+        return Column(name or "RD", dv, t, {"Polynomial": f"Local {'linear' if out.p == 1 else 'quadratic'}",
+                                            "Kernel": out.kernel.title()},
+                      {"Observations": int(s["Observations"]),
+                       "Effective obs.": int(s["Effective obs. left (within h)"]
+                                             + s["Effective obs. right (within h)"]),
+                       "Bandwidth": float(h)},
+                      se_note or "Robust bias-corrected (CCT 2014)", kind)
+    if kind == "dpanel":
+        t = _coefs(out.table)
+        t = t[~t.index.str.startswith("year_")]
+        entity = kw.get("entity", "Unit")
+        T = out.tests.set_index("Test")["p-value"]
+        pick = lambda key: next((float(v) for k, v in T.items() if k.startswith(key)), None)
+        st = {"Observations": out.nobs, plural(entity).title(): out.n_groups,
+              "Instruments": out.n_instruments}
+        for lab, key in (("AR(2) p-value", "Arellano-Bond AR(2)"), ("Hansen p-value", "Hansen J")):
+            v = pick(key)
+            if v is not None:
+                st[lab] = v
+        has_t = any(out.table.index.str.startswith("year_"))
+        return Column(name or ("System GMM" if out.method == "system" else "Difference GMM"), dv, t,
+                      {f"{kw.get('time', 'Period').title()} fixed effects": "Yes" if has_t else "No"},
+                      st, se_note or ("Windmeijer-corrected" if out.steps == "two" else "Robust"), kind)
+    if kind == "pardl":   # out: dict estimator -> PanelARDLOutput (or one output)
+        e = kw.get("estimator", "pmg")
+        o = out[e] if isinstance(out, dict) else out
+        t = _coefs(o.long_run)
+        sr = _coefs(o.short_run)
+        if "ECT" in sr.index:
+            ect = sr.loc[["ECT"]]
+            ect.index = ["Error-correction term"]
+            t = pd.concat([t, ect])
+        entity = kw.get("entity", "Unit")
+        return Column(name or e.upper(), dv, t, {"Model": str(o.stats.loc["ARDL order", "Value"])},
+                      {"Observations": o.nobs, plural(entity).title(): int(o.stats.loc["Units", "Value"])},
+                      se_note or ("Clustered by unit" if e == "dfe" and "Clustered" in
+                                  str(o.stats["Value"].get("Standard errors", "")) else ""), kind)
     raise ValueError(f"No table column for {kind}.")
 
 
@@ -412,3 +467,122 @@ def to_docx(t: Table, font: str = "Times New Roman") -> bytes:
 
 def to_csv(t: Table) -> bytes:
     return to_frame(t).to_csv().encode("utf-8")
+
+
+def _all_rows(t: Table) -> list[tuple]:
+    """Header rows plus body rows, as (label, cells, kind), for the layout-based exporters."""
+    n = len(t.header)
+    rows = [("", t.header, "head"), ("", t.names, "head")]
+    if _same(t.depvars):
+        rows.append((f"Dependent variable: {t.depvars[0]}", [""] * n, "dep"))
+    else:
+        rows.append(("Dep. var.", t.depvars, "dep"))
+    return rows + list(t.rows)
+
+
+def to_xlsx(t: Table, font: str = "Times New Roman") -> bytes:
+    """The table as an Excel workbook: journal rules, centred cells, notes below."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Table"
+    thick, thin = Side(style="medium"), Side(style="thin")
+    r0 = 1
+    n = len(t.header)
+    if t.title:
+        ws.cell(1, 1, t.title).font = Font(name=font, bold=True, size=11)
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n + 1)
+        ws.cell(1, 1).alignment = Alignment(horizontal="center")
+        r0 = 2
+    rows = _all_rows(t)
+    prev = "head"
+    for i, (lab, cells, kind) in enumerate(rows):
+        r = r0 + i
+        body_prev = None if prev in ("head", "dep") else prev
+        top = thick if i == 0 else thin if (kind == "dep" or (kind not in ("head", "dep")
+                                                              and _rule_before(kind, body_prev))) else None
+        bottom = thick if i == len(rows) - 1 else None
+        for j, v in enumerate([lab, *cells]):
+            c = ws.cell(r, j + 1, v)
+            c.font = Font(name=font, size=10, italic=(kind == "dep" and j == 0))
+            c.alignment = Alignment(horizontal="left" if j == 0 else "center")
+            if top or bottom:
+                c.border = Border(top=top, bottom=bottom)
+        if kind == "dep" and _same(t.depvars):
+            ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=n + 1)
+        prev = kind
+    nr = r0 + len(rows) + 1
+    ws.cell(nr, 1, f"Notes: {t.notes}").font = Font(name=font, size=9, italic=True)
+    ws.column_dimensions["A"].width = max(18, min(48, max(len(str(l)) for l, _, k in rows
+                                                       if k != "dep") + 2))
+    for j in range(n):
+        letter = get_column_letter(j + 2)
+        ws.column_dimensions[letter].width = max(12, max(len(str(c[j])) for _, c, _ in rows) + 3)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def to_pdf(t: Table, font: str = "serif", fmt: str = "pdf") -> bytes:
+    """The table as a one-page vector PDF (booktabs-style rules), drawn with matplotlib."""
+    import textwrap
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rows = _all_rows(t)
+    n = len(t.header)
+    lab_w = max(14, min(42, max(len(str(l)) for l, _, k in rows if k != "dep")))
+    col_w = [max(9, max(len(str(c[j])) for _, c, _ in rows)) for j in range(n)]
+    cw = 0.075                                    # inches per character at 9pt
+    widths = [lab_w * cw + 0.2] + [w * cw + 0.25 for w in col_w]
+    W = sum(widths) + 0.6
+    notes = textwrap.wrap("Notes: " + t.notes, max(40, int((W - 0.6) / 0.065)))
+    lh = 0.2
+    H = (len(rows) + len(notes) + (2 if t.title else 1)) * lh + 0.5
+    fig = plt.figure(figsize=(W, H))
+    ax = fig.add_axes([0, 0, 1, 1])
+    ax.set_xlim(0, W)
+    ax.set_ylim(H, 0)
+    ax.axis("off")
+    x0 = 0.3
+    xs = [x0]
+    for w in widths[:-1]:
+        xs.append(xs[-1] + w)
+    right = x0 + sum(widths)
+    y = 0.3
+    if t.title:
+        ax.text(W / 2, y, t.title, ha="center", va="center", fontsize=10, fontweight="bold",
+                family=font)
+        y += lh * 1.3
+
+    def rule(yy, lw):
+        ax.plot([x0, right], [yy, yy], color="black", lw=lw)
+
+    rule(y - lh / 2, 1.2)
+    prev = "head"
+    for lab, cells, kind in rows:
+        body_prev = None if prev in ("head", "dep") else prev
+        if kind == "dep" or (kind not in ("head", "dep") and _rule_before(kind, body_prev)):
+            rule(y - lh / 2, 0.6)
+        ax.text(xs[0], y, lab, ha="left", va="center", fontsize=9, family=font,
+                style="italic" if kind == "dep" else "normal")
+        if not (kind == "dep" and _same(t.depvars)):
+            for j, c in enumerate(cells):
+                ax.text(xs[j + 1] + widths[j + 1] / 2, y, str(c), ha="center", va="center",
+                        fontsize=9, family=font)
+        y += lh
+        prev = kind
+    rule(y - lh / 2, 1.2)
+    y += lh * 0.4
+    for line in notes:
+        ax.text(x0, y, line, ha="left", va="center", fontsize=7.5, family=font)
+        y += lh * 0.85
+    buf = io.BytesIO()
+    fig.savefig(buf, format=fmt, dpi=200)
+    plt.close(fig)
+    return buf.getvalue()

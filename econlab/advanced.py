@@ -212,7 +212,10 @@ def did_setup(df: pd.DataFrame, entity: str, time: str, treated_units=None, star
         d["first_treat"] = d[entity].map(first)
         d["treated"] = d["first_treat"].notna().astype(int)
         d["D"] = ((d["treated"] == 1) & (d[time] >= d["first_treat"])).astype(int)
-        d["post"] = d["D"]
+        starts = first.dropna().unique()
+        # One common start: 'post' is calendar time after it for everyone (the classic 2×2).
+        # Staggered starts have no common 'post' period; only D is defined.
+        d["post"] = (d[time] >= starts[0]).astype(int) if len(starts) == 1 else d["D"]
     else:
         if not treated_units or start is None:
             raise ValueError("Pick the treated units and the period treatment starts.")
@@ -254,6 +257,10 @@ def did(df: pd.DataFrame, entity: str, time: str, y: str, controls: list[str] | 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         if method == "classic":
+            if d.loc[d.treated == 1, "first_treat"].nunique() > 1:
+                raise ValueError("The classic 2×2 needs one common start period, but treatment "
+                                 "starts in different periods here. Use two-way fixed effects, or "
+                                 "the Staggered DiD page (Callaway-Sant'Anna).")
             X = d[["treated", "post"]].assign(**{"treated × post": d["treated"] * d["post"]})
             X = sm.add_constant(pd.concat([X, d[controls]], axis=1).astype(float))
             r = sm.OLS(d[y].astype(float), X).fit(

@@ -132,6 +132,9 @@ if out is not None and st.session_state.get("ols_meta", (None,))[0] in ds.df.col
     with st.expander("Full statsmodels output"):
         st.code(out.result.summary().as_text(), language=None)
 
+    if out.result.model.k_constant:
+        ui.bootstrap_panel("ols", ds.df.loc[out.data.index], y, xs,
+                           ds.entity if ds.is_panel else None, labels=ds.labels)
     rq_x = (ui.get_rq() or {}).get("x")
     key = rq_x if rq_x in xs else xs[0]
     ui.credibility("ols", f"OLS: {ds.label(y)}", cred.ols(out, cov_key, ds.is_panel),

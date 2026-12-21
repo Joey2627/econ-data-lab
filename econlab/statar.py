@@ -16,6 +16,8 @@ import re
 import numpy as np
 import pandas as pd
 
+from econlab import statar_extra as X
+
 # --- names and data ------------------------------------------------------------------------
 
 def safe_names(cols, maxlen: int = 30) -> dict:
@@ -174,6 +176,28 @@ def stata_block(spec: dict, names: dict, labels: dict) -> list[str]:
         vce = {"robust": ", vce(robust)", "unadjusted": "", "clustered": ", vce(cluster id)",
                "kernel": ", vce(hac nwest)"}[cov]
         est = spec.get("estimator", "2sls")
+        if spec.get("fe"):
+            vce = {"clustered": ", fe vce(cluster id)", "robust": ", fe vce(cluster id)"}.get(cov, ", fe")
+            te = f" i.{tim}" if spec.get("time_effects") else ""
+            meth = {"2sls": "", "liml": " * xtivreg has no LIML; this is 2SLS", "gmm": " * xtivreg has no GMM; this is 2SLS"}
+            lines += [f"xtset id {tim}",
+                      f"xtivreg {y} {exog}{te} ({endog} = {instr}){vce}".replace("  ", " ")
+                      + meth.get(est, ""),
+                      f"estimates store m_{k}",
+                      "capture which xtivreg2", "if _rc ssc install xtivreg2, replace",
+                      "capture which ivreg2", "if _rc ssc install ivreg2, replace",
+                      "capture which ranktest", "if _rc ssc install ranktest, replace",
+                      f"capture noisily xtivreg2 {y} {exog} ({endog} = {instr}), fe cluster(id) first "
+                      "// Kleibergen-Paap weak-IV statistics (drops singleton groups)"]
+            return lines
+        if est.startswith("fuller"):
+            a = est.replace("fuller", "") or "1"
+            vce2 = {"robust": " robust", "clustered": " cluster(id)", "unadjusted": ""}.get(cov, " robust")
+            lines += ["capture which ivreg2", "if _rc ssc install ivreg2, replace",
+                      "capture which ranktest", "if _rc ssc install ranktest, replace",
+                      f"ivreg2 {y} {exog} ({endog} = {instr}), fuller({a}){vce2} first".replace("  ", " "),
+                      f"estimates store m_{k}"]
+            return lines
         if est == "gmm":
             wm = {"clustered": "wmatrix(cluster id)", "kernel": "wmatrix(hac nwest)"}.get(cov, "wmatrix(robust)")
             vce = (vce + " " + wm) if vce else f", {wm}"
@@ -182,6 +206,13 @@ def stata_block(spec: dict, names: dict, labels: dict) -> list[str]:
         lines += ["estat firststage", "estat endogenous"]
         if len(spec["instr"]) > len(spec["endog"]):
             lines.append("estat overid")
+        if cov != "kernel":
+            vce2 = {"robust": " robust", "clustered": " cluster(id)", "unadjusted": ""}[cov]
+            lines += ["* Cragg-Donald and Kleibergen-Paap weak-instrument statistics with Stock-Yogo values:",
+                      "capture which ivreg2", "if _rc ssc install ivreg2, replace",
+                      "capture which ranktest", "if _rc ssc install ranktest, replace",
+                      f"ivreg2 {y} {exog} ({endog} = {instr}),{vce2} first".replace("  ", " ")
+                      .replace(", first", ", first")]
 
     elif k == "quantile":
         y, xs = n(spec["y"]), " ".join(n(x) for x in spec["xs"])
@@ -268,6 +299,8 @@ def stata_block(spec: dict, names: dict, labels: dict) -> list[str]:
                   f"generate lower = forecast - invnormal({z})*sqrt(mse)",
                   f"generate upper = forecast + invnormal({z})*sqrt(mse)",
                   "list obs forecast lower upper if obs > `last'"]
+    elif k in X.STATA:
+        lines += X.STATA[k](spec, n, ent, tim)
     return lines
 
 
@@ -338,9 +371,9 @@ def stata_script(entries: list[dict], labels: dict, rq: dict | None = None) -> s
 # --- R -------------------------------------------------------------------------------------
 
 R_PACKAGES = {"ols": ["sandwich", "lmtest"], "panel": ["fixest", "plm", "lmtest", "sandwich"],
-              "iv": ["ivreg", "sandwich", "lmtest"], "quantile": ["quantreg"],
+              "iv": ["ivreg", "sandwich", "lmtest", "fixest"], "quantile": ["quantreg"],
               "did": ["fixest"], "ardl": ["ARDL", "sandwich", "lmtest"], "var": ["vars"],
-              "arima": ["forecast"]}
+              "arima": ["forecast"], **X.R_PACKAGES}
 
 
 def r_block(spec: dict, names: dict, labels: dict) -> list[str]:
@@ -394,6 +427,14 @@ def r_block(spec: dict, names: dict, labels: dict) -> list[str]:
         endog = [n(x) for x in spec["endog"]]
         instr = [n(x) for x in spec["instr"]]
         f = f"{y} ~ {' + '.join(exog + endog)} | {' + '.join(exog + instr)}"
+        if spec.get("fe"):
+            te = f" + {tim}" if spec.get("time_effects") else ""
+            lines += [f"m_iv <- feols({y} ~ {' + '.join(exog) or '1'} | {ent}{te} | "
+                      f"{' + '.join(endog)} ~ {' + '.join(instr)}, data = d, cluster = ~{ent})",
+                      "summary(m_iv, stage = 1:2)",
+                      "print(fitstat(m_iv, ~ ivf + ivwald + kpr))  # first-stage F, KP rk",
+                      'save_coefs("iv", coeftable(m_iv))']
+            return lines
         if spec.get("estimator", "2sls") != "2sls":
             lines.append(f"# EconLab estimated this model by {spec['estimator'].upper()}; ivreg() below "
                          "is 2SLS, so coefficients can differ slightly.")
@@ -464,6 +505,8 @@ def r_block(spec: dict, names: dict, labels: dict) -> list[str]:
                   "summary(m_arima)", 'save_coefs("arima", coeftest(m_arima))',
                   f"fc <- forecast(m_arima, h = {spec['steps']}, level = {round(spec['level'] * 100)})",
                   "print(fc)", "plot(fc)"]
+    elif k in X.R:
+        lines += X.R[k](spec, n, ent, tim)
     return lines
 
 
@@ -527,10 +570,14 @@ def reference(kind: str, out) -> dict:
             t = out.tables[min(out.tables, key=lambda q: abs(q - 0.5))]
         elif kind == "did":
             t = out.table
-        elif kind == "var":
+        elif kind in ("var", "synth", "vecm"):
             return {}
-        else:
+        elif kind == "pardl":
+            t = out.long_run
+        elif hasattr(out, "table"):
             t = out.table
+        else:
+            return {}
         return {str(i): (float(r["Coefficient"]), float(r["Std. error"])) for i, r in t.iterrows()
                 if np.isfinite(r["Coefficient"])}
     except Exception:

@@ -191,6 +191,11 @@ pytest
 
 ## Data and licence
 
+The EconLab code is under the [MIT License](LICENSE): anyone may use, copy, modify and share
+it, including commercially, as long as they keep the copyright notice. It comes without
+warranty. The licence covers the code only; the data each source provides keep their own
+terms, below.
+
 World Bank data are under [CC BY 4.0](https://datacatalog.worldbank.org/public-licenses):
 cite *World Bank, World Development Indicators*. Cite the IMF (*World Economic Outlook*,
 via IMF DataMapper), the OECD, FRED (*Federal Reserve Bank of St. Louis*), the BLS, the BEA

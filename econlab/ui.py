@@ -499,6 +499,7 @@ def describe_step(step: str | None) -> str:
         "balance_panel": "Kept a balanced panel", "drop_duplicates": "Removed duplicate rows",
         "dummies_from_column": "Created dummy variables", "period_dummy": "Created a period dummy",
         "condition_dummy": "Created a dummy variable", "interaction": "Created an interaction term",
+        "add_index": "Built a composite index",
         "complete_cases": "Kept complete cases",
     }
     if m:

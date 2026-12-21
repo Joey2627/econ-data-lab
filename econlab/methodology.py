@@ -46,6 +46,24 @@ REFS: dict[str, tuple[str, str]] = {
     "kleibergen_paap_2006": ("Kleibergen & Paap, 2006", "Kleibergen, F., & Paap, R. (2006). "
                              "Generalized reduced rank tests using the singular value "
                              "decomposition. Journal of Econometrics, 133(1), 97–126."),
+    "nardo_2008": ("Nardo et al., 2008", "Nardo, M., Saisana, M., Saltelli, A., Tarantola, S., "
+                   "Hoffman, A., & Giovannini, E. (2008). Handbook on Constructing Composite "
+                   "Indicators: Methodology and User Guide. OECD Publishing, Paris."),
+    "nicoletti_2000": ("Nicoletti et al., 2000", "Nicoletti, G., Scarpetta, S., & Boylaud, O. "
+                       "(2000). Summary indicators of product market regulation with an "
+                       "extension to employment protection legislation. OECD Economics "
+                       "Department Working Papers, No. 226."),
+    "jolliffe_2002": ("Jolliffe, 2002", "Jolliffe, I. T. (2002). Principal Component Analysis "
+                      "(2nd ed.). Springer, New York."),
+    "cronbach_1951": ("Cronbach, 1951", "Cronbach, L. J. (1951). Coefficient alpha and the "
+                      "internal structure of tests. Psychometrika, 16(3), 297–334."),
+    "kaiser_1974": ("Kaiser, 1974", "Kaiser, H. F. (1974). An index of factorial simplicity. "
+                    "Psychometrika, 39(1), 31–36."),
+    "bartlett_1950": ("Bartlett, 1950", "Bartlett, M. S. (1950). Tests of significance in "
+                      "factor analysis. British Journal of Psychology, Statistical Section, "
+                      "3(2), 77–85."),
+    "shannon_1948": ("Shannon, 1948", "Shannon, C. E. (1948). A mathematical theory of "
+                     "communication. Bell System Technical Journal, 27(3), 379–423."),
     "fuller_1977": ("Fuller, 1977", "Fuller, W. A. (1977). Some properties of a modification of "
                     "the limited information estimator. Econometrica, 45(4), 939–953."),
     "cct_2014": ("Calonico et al., 2014", "Calonico, S., Cattaneo, M. D., & Titiunik, R. (2014). "
@@ -764,6 +782,13 @@ def draft(ds, rq: dict | None, prof: advisor.Profile, models_run: dict, cred: di
     if notes:
         md += ["The data were prepared in the following steps, all of which are reproduced by the "
                "replication script:", ""] + [f"{i}. {n}" for i, n in enumerate(notes, 1)] + [""]
+    for c in ds.df.columns:
+        m = ds.meta.get(c) or {}
+        if m.get("index_spec"):
+            from econlab import compindex
+            md += [f"**Composite index: {_name(c, labels)}.** "
+                   + compindex.describe(m["index_spec"], labels, m.get("index_checks"),
+                                        "this index", cite=cite), ""]
     if used:
         md += ["**Variables.**", "", "| Variable | Description | Unit | Source |", "|---|---|---|---|"]
         for c in used:

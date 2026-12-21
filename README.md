@@ -11,6 +11,10 @@ A website for economic data and econometrics. Visitors can:
 - **Check it:** missing-value analysis (listwise-deletion loss, gaps over time, patterns,
   tests of whether gaps are random) and outlier detection (IQR, z, modified z, percentiles,
   Hampel jumps, Mahalanobis), with fixes that can be undone.
+- **Build composite indices** (OECD/JRC Handbook): Cronbach's alpha, KMO and Bartlett checks;
+  z-score, min-max or rank normalization; equal, PCA, factor-analysis, entropy or your own
+  weights; arithmetic or geometric aggregation; sub-indices; robustness of the ranking to every
+  choice; the index saved as a new variable (matches Stata's `pca`, `factor`, `alpha`, `estat kmo`)
 - **Describe it:** summary statistics (with skewness, kurtosis, normality tests and panel
   between/within variation), distributions, trends, scatter plots and correlation matrices
   with p-values (Pearson, Spearman, Kendall; pairwise, listwise or within units).
@@ -134,6 +138,7 @@ econlab/
   fred.py           FRED client (API key optional)
   data.py           the Dataset object, file reading/writing, merging sources, transforms
   dictionary.py     the data dictionary and codebook
+  compindex.py      composite indices: checks, PCA / factor / entropy weights, robustness
   describe.py       summary statistics, panel variation, correlations
   cleaning.py       missing values, outliers, filtering, reshaping, dummies
   models.py         OLS, unit roots, ARDL, panel models and their tests

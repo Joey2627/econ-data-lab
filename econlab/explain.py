@@ -18,6 +18,35 @@ from econlab.interpret import pval
 # reject_good: True when rejecting H0 is the outcome you want (e.g. a stationarity test's
 # unit-root null, or instrument relevance).
 TESTS: list[tuple[str, dict]] = [
+    # --- composite indices ---
+    (r"cronbach", {
+        "name": "Cronbach's alpha",
+        "tests": "Internal consistency: whether the indicators move together, as measures of one "
+                 "concept should.",
+        "h0": "No formal test; 0.7 or more is the usual standard, 0.6 acceptable for new scales.",
+        "if_rejected": "", "if_not": "",
+        "rule": "Above 0.7 the indicators hang together well. Below 0.6, check each indicator's "
+                "direction and the 'alpha if dropped' column: an indicator that raises alpha "
+                "when removed may measure something else.",
+        "stat_only": True, "ref": "cronbach_1951"}),
+    (r"kaiser-meyer-olkin|\bkmo\b", {
+        "name": "Kaiser-Meyer-Olkin measure of sampling adequacy",
+        "tests": "Whether the indicators share enough common variation for PCA or factor "
+                 "analysis to be meaningful (compares correlations with partial correlations).",
+        "h0": "No formal test; Kaiser's scale: 0.9 marvelous, 0.8 meritorious, 0.7 middling, "
+              "0.6 mediocre, 0.5 miserable, below 0.5 unacceptable.",
+        "if_rejected": "", "if_not": "",
+        "rule": "At 0.6 or more PCA and factor weights are reasonable. Below 0.5, use equal "
+                "weights, or drop the indicators with the lowest individual KMO.",
+        "stat_only": True, "ref": "kaiser_1974"}),
+    (r"sphericity", {
+        "name": "Bartlett's test of sphericity",
+        "tests": "Whether the indicators are correlated at all.",
+        "h0": "The correlation matrix is an identity matrix: the indicators are unrelated.",
+        "if_rejected": "The indicators are correlated, so combining them (and PCA) makes sense.",
+        "if_not": "The indicators look unrelated; one index may not summarize them. Reconsider "
+                  "the selection, or report the indicators separately.",
+        "ref": "bartlett_1950", "reject_good": True}),
     # --- dynamic panel GMM (checked before the generic Hansen / Sargan entries) ---
     (r"ar\(1\)|arellano-bond.*1", {
         "name": "Arellano-Bond test for AR(1) in first differences",

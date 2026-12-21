@@ -435,3 +435,29 @@ def interaction(ds: Dataset, a: str, b: str) -> tuple[Dataset, str]:
     df[name] = df[a] * df[b]
     labels = {**ds.labels, name: f"{ds.labels.get(a, a)} × {ds.labels.get(b, b)}"}
     return _new(ds, df, labels), f"Created interaction {name}."
+
+
+def add_index(ds: Dataset, name: str, cols: list[str], invert=(), norm: str = "zscore",
+              weighting: str = "pca1", aggregate: str = "arithmetic", custom: dict | None = None,
+              groups: dict | None = None, by_period: bool = False,
+              rescale: bool = True) -> tuple[Dataset, str]:
+    """Add a composite index (see econlab.compindex.build_index) as a new variable."""
+    from econlab import compindex
+    name = _safe_name(name)
+    if name in ds.df.columns:
+        raise ValueError(f"A variable called {name} already exists; choose another name.")
+    out = compindex.build_index(ds.df, cols, invert, norm, weighting, aggregate, custom, groups,
+                                ds.time, by_period, rescale)
+    df = ds.df.copy()
+    df[name] = out.index.reindex(df.index)
+    label = f"Composite index ({compindex.SHORT[weighting]}) of {len(cols)} indicators"
+    new = _new(ds, df, {**ds.labels, name: label})
+    chk = compindex.checks(out)
+    new.meta[name] = {"description": compindex.describe(out.spec, ds.labels, chk, "the index"),
+                      "unit": "index, 0-100" if rescale else "index",
+                      "source": "Constructed in EconLab", "notes": "",
+                      "index_spec": out.spec, "index_checks": chk}
+    msg = (f"Built the composite index {name} from {len(cols)} indicators "
+           f"({compindex.SHORT[norm]} normalization, {compindex.SHORT[weighting]} weights, "
+           f"{compindex.SHORT[aggregate]} aggregation; {out.nobs} rows with all indicators).")
+    return new, msg

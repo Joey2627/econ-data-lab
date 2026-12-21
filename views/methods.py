@@ -291,6 +291,26 @@ Sources can be combined: new variables are matched by country (ISO3 code) and ye
 series without countries (such as US interest rates or oil prices) by year. Please cite every
 source you use. Uploaded files stay in your browser session and are not stored.
 
+### Composite index builder
+Combines several indicators into one index (financial development, governance, remittance
+exposure...), following the OECD/JRC *Handbook on Constructing Composite Indicators* (Nardo et
+al. 2008).
+- **Direction.** Flip indicators where higher is worse, so higher always means more of the concept.
+- **Checks.** Cronbach's alpha (0.7 or more: the indicators hang together), the
+  Kaiser-Meyer-Olkin measure (0.6 or more: PCA is reasonable) and Bartlett's test of sphericity
+  (should reject: the indicators are correlated). Same as Stata's `alpha, std`, `estat kmo`.
+- **Normalization.** z-scores, min-max (0-100) or percentile ranks, pooled over all periods so
+  the index is comparable over time.
+- **Weights.** Equal; the first principal component; components with eigenvalue above 1 after
+  varimax rotation (Nicoletti, Scarpetta and Boylaud 2000); principal-factor analysis; entropy;
+  or your own. PCA results match Stata's `pca` and `factor, pf`.
+- **Aggregation.** Arithmetic mean, or geometric mean, which limits how much a high score on one
+  indicator can make up for a low score on another (as the Human Development Index).
+- **Robustness.** The index is rebuilt under every combination of choices and without each
+  indicator; the rank-uncertainty chart shows how far each unit's rank moves.
+- **Use it.** *Add to dataset* saves the index as a new variable for any model, and the
+  methodology draft describes how it was built.
+
 ### Data dictionary
 One row per variable: label, description, unit, source, notes, type, coverage and range.
 Edit labels and descriptions, then export a codebook (Excel, CSV, Markdown or printable HTML)

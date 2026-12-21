@@ -11,5 +11,8 @@ baseRadius = "10px"
 maxUploadSize = 50
 enableStaticServing = true
 
+[client]
+toolbarMode = "viewer"   # no developer options for visitors
+
 [browser]
 gatherUsageStats = false

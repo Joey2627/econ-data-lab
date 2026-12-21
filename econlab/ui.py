@@ -47,6 +47,9 @@ h1, h2, h3 {{ letter-spacing: -0.025em; color: {INK}; }}
 h1 {{ font-weight: 800 !important; }}
 h2, h3 {{ font-weight: 750 !important; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
+/* Hide the hosting toolbar (Fork, GitHub, menu); keep the sidebar button for phones */
+[data-testid="stToolbarActions"], [data-testid="stMainMenu"],
+[data-testid="stAppDeployButton"], .stAppDeployButton, #MainMenu {{ display: none !important; }}
 
 /* Sidebar */
 section[data-testid="stSidebar"] {{

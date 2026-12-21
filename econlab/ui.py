@@ -722,10 +722,11 @@ def downloads(name: str, tables: dict[str, pd.DataFrame], text: str | None = Non
 def footer():
     st.markdown("""
 <div class="el-footer">
-  <div><b>EconLab</b>Economic data and econometrics in the browser: World Bank, IMF and FRED
-  data, your own files, and the models economists use every day.</div>
-  <div><b>Data</b>World Bank (World Development Indicators, CC BY 4.0), IMF DataMapper and
-  FRED (St. Louis Fed).<br>Uploaded files stay in your session and are never stored.</div>
+  <div><b>EconLab</b>Economic data and econometrics in the browser: World Bank, IMF, OECD,
+  FRED and US agency data, your own files, and the models economists use every day.</div>
+  <div><b>Data</b>World Bank (World Development Indicators, CC BY 4.0), IMF DataMapper, OECD,
+  FRED (St. Louis Fed), BLS, BEA and the US Census Bureau.<br>Uploaded files stay in your
+  session and are never stored.</div>
   <div><b>Built with</b><a href="https://www.statsmodels.org" target="_blank">statsmodels</a> ·
   <a href="https://bashtage.github.io/linearmodels/" target="_blank">linearmodels</a> ·
   <a href="https://streamlit.io" target="_blank">Streamlit</a><br>

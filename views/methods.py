@@ -285,10 +285,32 @@ past pattern continues, so they say nothing about structural breaks.
   projections (flagged in the dictionary).
 - **FRED** (Federal Reserve Bank of St. Louis): US and global macro and financial series,
   aggregated to annual, quarterly or monthly data. A free API key adds search and descriptions.
+- **OECD Data Explorer**: 22 ready-made annual series (real GDP per capita, GDP per hour
+  worked, productivity and unit-labour-cost growth, hours, unemployment, employment and
+  participation rates, average and minimum wages, Gini, poverty, P90/P10 and
+  Palma ratios, tax revenue, social and health spending, inflation) for OECD members and
+  partners, from a weekly copy or live; or any Data Explorer query, pasted as its Developer
+  API URL (each combination of the filters that vary becomes a variable; sub-annual data are
+  averaged to years). Where a dataset has several versions of a value (seasonally adjusted or
+  not, two income definitions), one is chosen by a fixed preference and noted.
+- **BLS** (US Bureau of Labor Statistics): national series (unemployment, payrolls, earnings,
+  CPI, PPI, employment cost index, productivity, job openings) aggregated like FRED, and
+  state panels (unemployment, participation, employment, payroll jobs, earnings) as annual
+  averages of the monthly figures. A past year with a missing month is averaged over the
+  months available (October 2025 was not collected during the federal shutdown); the current
+  year appears once complete. A free key raises the daily allowance from 25 to 500 requests.
+- **BEA** (US Bureau of Economic Analysis, free key): any NIPA table (pick the lines; annual,
+  quarterly or monthly) and regional tables of personal income and GDP by state or county.
+- **US Census Bureau** (free key): American Community Survey indicators by state or county
+  (income, poverty, Gini, unemployment, education, foreign-born share, housing), computed from
+  the underlying counts, plus any ACS variable by code. 5-year estimates overlap (2022 covers
+  2018-2022), so consecutive years are not independent. County Business Patterns give
+  establishments, employment and payroll for all industries.
 - **Your files**: CSV, Excel (pick the sheet) or Stata (variable and value labels are kept).
 
-Sources can be combined: new variables are matched by country (ISO3 code) and year, and
-series without countries (such as US interest rates or oil prices) by year. Please cite every
+Sources can be combined: new variables are matched by country (ISO3 code) and year, US
+states and counties by FIPS code and year, and series without countries or states (such as
+US interest rates or oil prices) by year. Please cite every
 source you use. Uploaded files stay in your browser session and are not stored.
 
 ### Composite index builder

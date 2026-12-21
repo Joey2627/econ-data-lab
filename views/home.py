@@ -110,7 +110,7 @@ with st.container(key="hero"):
         st.markdown("""
 <span class="hero-pill"><i></i>Free · Open data · No sign-up</span>
 <div class="hero-h1">Economic data and econometrics, <span>in your browser.</span></div>
-<div class="hero-p">Pull World Bank, IMF and FRED data or bring your own, then run OLS,
+<div class="hero-p">Pull World Bank, IMF, OECD, FRED, BLS, BEA and Census data or bring your own, then run OLS,
 IV, panel, difference-in-differences, ARDL, VAR and ARIMA models, with publication-ready tables you can download.</div>
 """, unsafe_allow_html=True)
         c1, c2, _ = st.columns([1, 1.15, 0.35])
@@ -152,8 +152,8 @@ st.markdown("""<div class="sec"><div class="eb">The toolkit</div><h2>Everything 
 
 TOOLS = [  # key, page, kicker, title, text, link label
     ("data", "views/data.py", "Data", "Get data",
-     "World Bank, IMF and FRED data, combined by country and year, or your CSV, Excel and "
-     "Stata files.", "Get data"),
+     "World Bank, IMF, OECD and FRED data, US data from the BLS, BEA and Census, combined by "
+     "country or state and year, or your CSV, Excel and Stata files.", "Get data"),
     ("clean", "views/clean.py", "Data", "Clean data",
      "Missing-value and outlier analysis, filters, reshaping, duplicates and dummies, with undo.",
      "Clean your data"),
@@ -238,7 +238,7 @@ if g is not None and len(g):
 st.markdown("""<div class="sec"><div class="eb">Workflow</div><h2>From question to estimate in four steps</h2></div>
 <div class="steps">
   <div class="step"><div class="n">1</div><b>Load data</b><span>Pick countries, indicators and years
-  from the World Bank, IMF or FRED, or upload a file, and combine them.</span></div>
+  from the World Bank, IMF, OECD, FRED, BLS, BEA or Census, or upload a file, and combine them.</span></div>
   <div class="step"><div class="n">2</div><b>Transform</b><span>Logs, differences, growth rates and lags,
   computed within each country so nothing leaks across units.</span></div>
   <div class="step"><div class="n">3</div><b>Test</b><span>Check stationarity and the order of integration

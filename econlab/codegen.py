@@ -88,6 +88,54 @@ def fred_fetch(codes, start, end, freq, how, target: str = "raw") -> str:
             f"{target}, {lab}, _, _ = {call('fred.fetch', list(codes), start, end, freq, how)}")
 
 
+def oecd_fetch(codes, countries, start, end, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import oecd   # live=True skips the stored weekly copy\n"
+            f"{target}, {lab}, _, _ = {call('oecd.fetch', list(codes), list(countries), int(start), int(end))}")
+
+
+def oecd_query(url, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import oecd\n"
+            f"{target}, {lab}, _, _ = {call('oecd.fetch_query', url)}")
+
+
+def bls_fetch(ids, start, end, freq, how, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import bls   # set BLS_API_KEY for more requests a day\n"
+            f"{target}, {lab}, _, _ = {call('bls.fetch', list(ids), int(start), end, freq, how)}")
+
+
+def bls_states(measures, fips, start, end, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import bls   # set BLS_API_KEY for more requests a day\n"
+            f"{target}, {lab}, _, _ = {call('bls.fetch_states', list(measures), list(fips) if fips else None, int(start), end)}")
+
+
+def bea_nipa(table, lines, freq, start, end, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import bea   # needs BEA_API_KEY (free: https://apps.bea.gov/api/signup/)\n"
+            f"{target}, {lab}, _, _ = {call('bea.nipa_fetch', table, [int(x) for x in lines], freq, int(start), end)}")
+
+
+def bea_regional(table, lines, geo, start, end, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import bea   # needs BEA_API_KEY (free: https://apps.bea.gov/api/signup/)\n"
+            f"{target}, {lab}, _, _ = {call('bea.regional_fetch', table, [str(x) for x in lines], geo, int(start), end)}")
+
+
+def census_acs(indicators, extra, years, level, states, survey, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import census   # needs CENSUS_API_KEY (free: https://api.census.gov/data/key_signup.html)\n"
+            f"{target}, {lab}, _, _ = {call('census.acs', list(indicators), list(extra), tuple(int(y) for y in years), level, list(states) if states else None, survey)}")
+
+
+def census_cbp(variables, years, level, states, target: str = "raw") -> str:
+    lab = "labels" if target == "raw" else "new_labels"
+    return ("from econlab import census   # needs CENSUS_API_KEY (free: https://api.census.gov/data/key_signup.html)\n"
+            f"{target}, {lab}, _, _ = {call('census.cbp', list(variables), tuple(int(y) for y in years), level, list(states) if states else None)}")
+
+
 def merge_step(fetch_new: str, time: str, entity: str | None, how: str, source: str) -> str:
     """Code for adding downloaded data to the current dataset."""
     return (fetch_new + "\n"

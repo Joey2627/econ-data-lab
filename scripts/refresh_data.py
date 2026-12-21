@@ -19,8 +19,10 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from econlab import bls  # noqa: E402
 from econlab import fred  # noqa: E402
 from econlab import imf  # noqa: E402
+from econlab import oecd  # noqa: E402
 from econlab import worldbank as wb  # noqa: E402
 
 
@@ -80,11 +82,54 @@ def fred_snapshot(failures: list):
     print(f"FRED: {new['code'].nunique()} series, {len(new):,} rows")
 
 
+def _merge_keep(new: pd.DataFrame, old, col: str) -> pd.DataFrame:
+    """New rows, plus old rows for any series the download missed."""
+    if old is None:
+        return new
+    kept = old[~old[col].astype(str).isin(set(new[col].astype(str)))]
+    return pd.concat([new, kept], ignore_index=True)
+
+
+def oecd_snapshot(failures: list):
+    """The curated OECD series (slow on purpose: the OECD blocks bursts of requests)."""
+    try:
+        new, failed = oecd.build_snapshot()
+    except Exception as err:
+        failures.append("OECD")
+        print(f"OECD: failed ({err}); keeping the old file")
+        return
+    for f in failed:
+        print(f"  OECD {f}")
+    new = _merge_keep(new, oecd.load_snapshot(), "code")
+    new.to_parquet(oecd.SNAPSHOT, index=False, compression="zstd")
+    oecd.SNAPSHOT.with_suffix(".txt").write_text(dt.date.today().isoformat(), encoding="utf-8")
+    print(f"OECD: {new['code'].nunique()} series, {len(new):,} rows")
+
+
+def bls_snapshot(failures: list):
+    """Popular BLS series and state panels (about 12 of the 25 daily requests without a
+    key; set BLS_API_KEY to also store participation, employment rates and payrolls)."""
+    try:
+        new, missing = bls.build_snapshot()
+    except Exception as err:
+        failures.append("BLS")
+        print(f"BLS: failed ({err}); keeping the old file")
+        return
+    for m in missing:
+        print(f"  BLS {m}")
+    new = _merge_keep(new, bls.load_snapshot(), "series_id")
+    new.to_parquet(bls.SNAPSHOT, index=False, compression="zstd")
+    bls.SNAPSHOT.with_suffix(".txt").write_text(dt.date.today().isoformat(), encoding="utf-8")
+    print(f"BLS: {new['series_id'].nunique()} series, {len(new):,} rows")
+
+
 def main() -> int:
     wb.DATA_DIR.mkdir(exist_ok=True)
     failures: list[str] = []
     lists(failures)
     fred_snapshot(failures)
+    oecd_snapshot(failures)
+    bls_snapshot(failures)
 
     codes = list(wb.POPULAR_INDICATORS)
     bulk = from_bulk(sys.argv[1] if len(sys.argv) > 1 else None)

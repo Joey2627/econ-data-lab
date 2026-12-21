@@ -3,9 +3,14 @@
 A website for economic data and econometrics. Visitors can:
 
 - **Get data** from the World Bank's World Development Indicators (1,400+ indicators, 200+
-  economies), the IMF (World Economic Outlook, with projections) and FRED (US and global
-  macro and financial series), or upload a CSV, Excel (any sheet) or Stata file (labels kept).
-  Combine sources by country and year, and download everything again as CSV or Excel.
+  economies), the IMF (World Economic Outlook, with projections), the OECD (productivity,
+  labour, wages, inequality, tax and social spending, or any OECD Data Explorer query), FRED
+  (US and global macro and financial series), and the US statistical agencies: BLS
+  (employment, wages, prices, productivity, by state too), BEA (national accounts, income and
+  GDP by state and county) and the Census Bureau (American Community Survey and County
+  Business Patterns, by state or county). Or upload a CSV, Excel (any sheet) or Stata file
+  (labels kept). Combine sources by country and year (ISO3) or by US state/county and year
+  (FIPS), and download everything again as CSV or Excel.
 - **Document it** in a data dictionary: description, unit, source and coverage of every
   variable, editable, exported as a codebook.
 - **Check it:** missing-value analysis (listwise-deletion loss, gaps over time, patterns,
@@ -111,6 +116,13 @@ and commits it, and Streamlit Cloud then redeploys automatically. To refresh by 
 `python scripts/refresh_data.py`, or click **Run workflow** under the repo's **Actions** tab.
 To store more indicators, add their codes to `POPULAR_INDICATORS` in `econlab/worldbank.py`.
 
+The same job stores weekly copies of the popular **FRED** series (`data/fred_snapshot.parquet`),
+the ready-made **OECD** series (`data/oecd_snapshot.parquet`; the OECD blocks bursts of
+requests, so live downloads are slow and the job paces itself) and the popular **BLS**
+series plus state unemployment rates (`data/bls_snapshot.parquet`; this uses about 12 of the
+25 requests a day the BLS allows without a key, and with a `BLS_API_KEY` secret it also
+stores state participation, employment rates and payroll jobs).
+
 ## Design, pictures and video
 
 Every visual on the site is drawn from real World Bank data, so there are no licensing issues:
@@ -136,6 +148,11 @@ econlab/
   worldbank.py      World Bank API client (snapshot + live API, indicator metadata)
   imf.py            IMF DataMapper client
   fred.py           FRED client (API key optional)
+  oecd.py           OECD Data Explorer (SDMX) client: curated series + any query
+  bls.py            BLS client: national series and state panels (key optional)
+  bea.py            BEA client: NIPA tables and regional data (key required)
+  census.py         Census client: ACS and County Business Patterns (key required)
+  usgeo.py          US state FIPS codes and names shared by the US sources
   data.py           the Dataset object, file reading/writing, merging sources, transforms
   dictionary.py     the data dictionary and codebook
   compindex.py      composite indices: checks, PCA / factor / entropy weights, robustness
@@ -176,7 +193,9 @@ pytest
 
 World Bank data are under [CC BY 4.0](https://datacatalog.worldbank.org/public-licenses):
 cite *World Bank, World Development Indicators*. Cite the IMF (*World Economic Outlook*,
-via IMF DataMapper) and FRED (*Federal Reserve Bank of St. Louis*) when you use their data.
+via IMF DataMapper), the OECD, FRED (*Federal Reserve Bank of St. Louis*), the BLS, the BEA
+and the US Census Bureau when you use their data (the methodology draft writes these
+references for you).
 Uploaded files stay in the visitor's session and are not saved.
 
 **FRED API key (optional).** Without a key, EconLab uses FRED's public CSV downloads, falling
@@ -190,6 +209,16 @@ FRED_API_KEY = "your key"
 ```
 
 Visitors can also paste their own key on the Get data page; it stays in their session.
+
+**US agency keys.** All free, all optional for the site as a whole, and pasted the same way:
+
+| Secret | Needed for | Without it | Get one |
+|---|---|---|---|
+| `BLS_API_KEY` | more BLS downloads | 25 requests a day for everyone, 10 years and 25 series each; the stored copy covers the popular series | [BLS](https://data.bls.gov/registrationEngine/) |
+| `BEA_API_KEY` | the BEA tab | the tab asks for a key | [BEA](https://apps.bea.gov/api/signup/) |
+| `CENSUS_API_KEY` | the Census tab | the tab asks for a key | [Census](https://api.census.gov/data/key_signup.html) |
+
+The OECD needs no key.
 
 **Anthropic API key (optional).** The research-question assistant's *Ask Claude* tab and the
 *Polish with Claude* tab of the methodology draft use Claude (`claude-opus-5-5`). Everything

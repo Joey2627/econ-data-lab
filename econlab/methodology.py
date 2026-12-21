@@ -230,6 +230,16 @@ def _data_refs(today: _dt.date) -> dict[str, tuple[str, str]]:
         "fred": (f"Federal Reserve Bank of St. Louis, {y}", "Federal Reserve Bank of St. Louis. "
                  f"({y}). FRED, Federal Reserve Economic Data [Data set]. Retrieved {d}, from "
                  "https://fred.stlouisfed.org/"),
+        "oecd": (f"OECD, {y}", f"OECD. ({y}). OECD Data Explorer [Data set]. Retrieved {d}, "
+                 "from https://data-explorer.oecd.org/"),
+        "bls": (f"U.S. Bureau of Labor Statistics, {y}", "U.S. Bureau of Labor Statistics. "
+                f"({y}). BLS Public Data API [Data set]. Retrieved {d}, from https://www.bls.gov/data/"),
+        "bea": (f"U.S. Bureau of Economic Analysis, {y}", "U.S. Bureau of Economic Analysis. "
+                f"({y}). National Income and Product Accounts and Regional Economic Accounts "
+                f"[Data set]. Retrieved {d}, from https://apps.bea.gov/"),
+        "census": (f"U.S. Census Bureau, {y}", f"U.S. Census Bureau. ({y}). American Community "
+                   f"Survey and County Business Patterns [Data set]. Retrieved {d}, from "
+                   "https://data.census.gov/"),
     }
 
 
@@ -706,7 +716,7 @@ def decisions(ds, rq: dict | None, prof: advisor.Profile, models_run: dict,
 
 
 def _provider(source: str) -> str | None:
-    """'wdi' / 'imf' / 'fred' from a source string (by how it starts, not what it mentions:
+    """'wdi' / 'imf' / 'fred' / 'oecd' / 'bls' / 'bea' / 'census' from a source string (by how it starts, not what it mentions:
     World Bank metadata name the IMF as an original source)."""
     s = source.strip().lower()
     if s.startswith(("world bank", "world development", "wdi")):
@@ -715,6 +725,14 @@ def _provider(source: str) -> str | None:
         return "imf"
     if s.startswith(("fred", "federal reserve")):
         return "fred"
+    if s.startswith("oecd"):
+        return "oecd"
+    if s.startswith(("bls", "us bureau of labor", "u.s. bureau of labor")):
+        return "bls"
+    if s.startswith(("bea", "us bureau of economic", "u.s. bureau of economic")):
+        return "bea"
+    if s.startswith(("us census", "u.s. census", "census")):
+        return "census"
     return None
 
 
@@ -771,7 +789,11 @@ def draft(ds, rq: dict | None, prof: advisor.Profile, models_run: dict, cred: di
     src_txt = "The data come from " + _join(
         [{"wdi": "the World Bank's World Development Indicators",
           "imf": "the IMF's DataMapper (World Economic Outlook) database",
-          "fred": "FRED, the Federal Reserve Bank of St. Louis economic database"}[k] + " " + cite(k)
+          "fred": "FRED, the Federal Reserve Bank of St. Louis economic database",
+          "oecd": "the OECD Data Explorer",
+          "bls": "the U.S. Bureau of Labor Statistics",
+          "bea": "the U.S. Bureau of Economic Analysis",
+          "census": "the U.S. Census Bureau"}[k] + " " + cite(k)
          for k in keys] + other) + "."
     md += [src_txt + f" The dataset is {prof.sentence()}.", ""]
     if prof.structure == "panel" and not prof.balanced:

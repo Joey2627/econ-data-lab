@@ -182,7 +182,8 @@ def merge_data(ds: Dataset, new: pd.DataFrame, time: str | None, entity: str | N
     """Add the columns of `new` to the current data, matched by period (and unit).
 
     Units are matched by ISO3 code when both tables have an `iso3` column (World Bank,
-    IMF), else by the unit column. A table without units (e.g. US series from FRED)
+    IMF, OECD), by FIPS code when both have `fips` (US states and counties from BLS, BEA
+    and Census), else by the unit column. A table without units (e.g. US series from FRED)
     is matched by period only, so every unit gets the same value: useful for global
     variables such as oil prices or US interest rates.
     how: "left" keeps the current rows; "outer" also adds periods/units only in `new`.
@@ -204,12 +205,17 @@ def merge_data(ds: Dataset, new: pd.DataFrame, time: str | None, entity: str | N
     right = right.rename(columns={time: ds.time})
     if "iso3" in left.columns and "iso3" in right.columns:
         keys = ["iso3", ds.time]
+    elif "fips" in left.columns and "fips" in right.columns:
+        left["fips"] = left["fips"].astype(str)
+        right["fips"] = right["fips"].astype(str)
+        keys = ["fips", ds.time]
     elif entity and ds.entity:
         right = right.rename(columns={entity: ds.entity})
         keys = [ds.entity, ds.time]
     else:
         keys = [ds.time]
-    extra_ids = [c for c in dict.fromkeys((entity, "country", "iso3"))
+    extra_ids = [c for c in dict.fromkeys((entity, "country", "iso3", "fips", "state",
+                                           "state_abbr", "county"))
                  if c and c in right.columns and c not in keys]
     values = [c for c in right.columns if c not in keys and c not in extra_ids]
     clash = [c for c in values if c in left.columns]

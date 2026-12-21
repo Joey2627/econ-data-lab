@@ -7,13 +7,14 @@ import streamlit as st
 from econlab import codegen as cg
 from econlab import describe as dsc
 from econlab import dictionary as dct
-from econlab import fred, imf, ui
+from econlab import bea, bls, census, fred, imf, oecd, ui, usgeo
 from econlab import worldbank as wb
 from econlab.data import (TRANSFORMS, UPLOAD_TYPES, Dataset, excel_sheets, merge_data, prepare,
                           read_upload, to_csv_bytes, to_excel_bytes, to_long, transform)
 
-ui.header("Get data", "Pull indicators from the World Bank, the IMF and FRED, or upload your own "
-          "file. Combine sources, and download everything again.",
+ui.header("Get data", "Pull indicators from the World Bank, the IMF, the OECD, FRED, and the US "
+          "statistical agencies (BLS, BEA, Census), or upload your own file. Combine sources, "
+          "and download everything again.",
           image="card_data.png", eyebrow="Data")
 
 THIS_YEAR = dt.date.today().year
@@ -111,12 +112,89 @@ def fred_data(codes: tuple, start, end, freq, how, key):
     return fred.fetch(list(codes), start, end, freq, how, key)
 
 
-def fred_key() -> str | None:
+def _secret(name: str):
     try:
-        secret = st.secrets.get("FRED_API_KEY")
+        return st.secrets.get(name)
     except Exception:
-        secret = None
-    return fred.api_key(st.session_state.get("fred_key") or secret)
+        return None
+
+
+def fred_key() -> str | None:
+    return fred.api_key(st.session_state.get("fred_key") or _secret("FRED_API_KEY"))
+
+
+def agency_key(module, secret: str, state: str) -> str | None:
+    return module.api_key(st.session_state.get(state) or _secret(secret))
+
+
+def key_box(name: str, state: str, active: bool, signup: str, secret: str, text: str):
+    with st.expander(f"{name} API key" + (": in use ✓" if active else "")):
+        st.write(text + f" Get a free key [here]({signup}). It stays in your session only. "
+                 f"Site owners can set `{secret}` in the Streamlit secrets.")
+        st.text_input("API key", type="password", key=state)
+
+
+@st.cache_data(ttl=7 * 86400, show_spinner=False, max_entries=100)
+def oecd_many(codes: tuple):
+    return oecd.fetch_many(list(codes))
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def oecd_query_data(url: str):
+    return oecd.fetch_query(url)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=100)
+def bls_data(ids: tuple, start, end, freq, how, key):
+    return bls.fetch(list(ids), start, end, freq, how, key)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def bls_state_data(measures: tuple, fips: tuple, start, end, key):
+    return bls.fetch_states(list(measures), list(fips), start, end, key)
+
+
+@st.cache_data(ttl=7 * 86400, show_spinner=False)
+def bea_list(kind: str, key):
+    return bea.nipa_tables(key) if kind == "nipa" else bea.regional_tables(key)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def bea_table(table: str, freq: str, key):
+    return bea.nipa_table(table, freq, key)
+
+
+@st.cache_data(ttl=7 * 86400, show_spinner=False, max_entries=100)
+def bea_lines(table: str, key):
+    return bea.regional_lines(table, key)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def bea_regional_data(table, lines: tuple, geo, start, end, key):
+    return bea.regional_fetch(table, list(lines), geo, start, end, key)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def census_acs_data(indicators: tuple, extra: tuple, years, level, states: tuple, survey, key):
+    return census.acs(list(indicators), list(extra), years, level, list(states) or None, survey, key)
+
+
+@st.cache_data(ttl=86400, show_spinner=False, max_entries=50)
+def census_cbp_data(variables: tuple, years, level, states: tuple, key):
+    return census.cbp(list(variables), years, level, list(states) or None, key)
+
+
+def show_problems(problems, what="series"):
+    if problems:
+        st.warning(f"Some {what} could not be downloaded:\n\n- " + "\n- ".join(problems))
+
+
+def state_picker(prefix: str) -> list[str]:
+    """US states (FIPS codes); empty means all."""
+    return st.multiselect("States (leave empty for all 50 + DC)", list(usgeo.STATES),
+                          key=f"{prefix}_states",
+                          format_func=lambda f: f"{usgeo.STATES[f][1]} ({usgeo.STATES[f][0]})",
+                          placeholder="All states")
 
 
 def combine_choice(prefix: str) -> str:
@@ -186,10 +264,11 @@ def load_wdi(codes, indicators, start, end, source, mode="replace", groups=False
         st.warning("No data for: " + ", ".join(labels[c] for c in empty))
 
 
-tab_wb, tab_imf, tab_fred, tab_up, tab_ex = st.tabs([
+tab_wb, tab_imf, tab_oecd, tab_fred, tab_bls, tab_bea, tab_census, tab_up, tab_ex = st.tabs([
     ":material/public: World Bank", ":material/account_balance: IMF",
-    ":material/show_chart: FRED", ":material/upload_file: Upload a file",
-    ":material/bolt: Examples"])
+    ":material/language: OECD", ":material/show_chart: FRED", ":material/work: BLS",
+    ":material/account_tree: BEA", ":material/groups: Census",
+    ":material/upload_file: Upload a file", ":material/bolt: Examples"])
 
 # --- World Bank -------------------------------------------------------------------
 with tab_wb:
@@ -373,6 +452,344 @@ with tab_fred:
                     cg.fred_fetch(all_codes, f"{int(fstart)}-01-01", None, freq, how), fmode,
                     "FRED, Federal Reserve Bank of St. Louis",
                     cg.fred_fetch(all_codes, f"{int(fstart)}-01-01", None, freq, how, target="new"))
+
+# --- OECD ----------------------------------------------------------------------------------
+with tab_oecd:
+    st.caption("OECD Data Explorer: productivity, labour markets, wages, inequality, tax and "
+               "social spending, for the 38 OECD members and some partner economies. No key "
+               "needed.")
+    oway = st.radio("What to download", ["list", "query"], horizontal=True, key="oecd_way",
+                    format_func={"list": "Ready-made series",
+                                 "query": "Any query from the OECD Data Explorer"}.get)
+    if oway == "list":
+        octry = oecd.countries()
+        onames = dict(zip(octry["iso3"], octry["name"]))
+        members = [c for c in octry["iso3"] if c in oecd.OECD_MEMBERS]
+        if "oecd_countries" not in st.session_state:
+            st.session_state["oecd_countries"] = members
+        c1, c2 = st.columns([3, 1])
+        c2.write("")
+        c2.button("All OECD members", key="oecd_all",
+                  on_click=lambda: st.session_state.update(oecd_countries=members))
+        c1.multiselect("Countries and areas", list(octry["iso3"]), key="oecd_countries",
+                       format_func=lambda c: f"{onames.get(c, c)} ({c})",
+                       placeholder="Type a country name")
+        ocodes = st.multiselect(
+            "Series", list(oecd.SERIES), key="oecd_series",
+            format_func=lambda c: f"{oecd.SERIES[c][0]}  ·  {oecd.SERIES[c][1]}",
+            placeholder="e.g. GDP per hour worked, Gini, minimum wage, tax revenue")
+        oyears = st.slider("Years", 1960, THIS_YEAR, (1995, THIS_YEAR - 1), key="oecd_years")
+        asof = oecd.snapshot_date()
+        olive = st.toggle("Download live from the OECD", value=asof is None, key="oecd_live",
+                          help="Off: use the weekly copy stored with the site"
+                               + (f" (updated {asof})" if asof else "") + ", which loads "
+                               "instantly. On: ask the OECD now (a few seconds per dataset). "
+                               "The OECD allows only a few dozen requests an hour from one "
+                               "address, shared by everyone using this site.")
+        omode = combine_choice("oecd")
+        osel = st.session_state.get("oecd_countries") or []
+        if st.button("Download OECD data", type="primary", icon=":material/download:",
+                     disabled=not (osel and ocodes)):
+            with st.spinner("Downloading from the OECD..."):
+                try:
+                    wide, labels, meta, problems = oecd.fetch(
+                        ocodes, osel, *oyears, live=olive,
+                        fetch_live=lambda cs: oecd_many(tuple(cs)))
+                except Exception as err:
+                    st.error(f"The download failed: {err}")
+                    wide = None
+            if wide is not None:
+                show_problems(problems)
+                deliver(wide, "year", "country", labels, meta, "OECD",
+                        cg.oecd_fetch(ocodes, osel, *oyears), omode, "OECD Data Explorer",
+                        cg.oecd_fetch(ocodes, osel, *oyears, target="new"))
+    else:
+        st.markdown(
+            "1. Open the [OECD Data Explorer](https://data-explorer.oecd.org/), find a dataset "
+            "and set the filters (countries, measure, years).\n"
+            "2. Click **Developer API**, then copy the **Data query** URL "
+            "(it starts with `https://sdmx.oecd.org/public/rest/data/`).\n"
+            "3. Paste it below. Each combination of the filters that vary (other than country "
+            "and period) becomes a variable; monthly or quarterly data are averaged to years.")
+        ourl = st.text_input("Data query URL", key="oecd_url",
+                             placeholder="https://sdmx.oecd.org/public/rest/data/OECD.SDD.NAD,"
+                                         "DSD_NAAG@DF_NAAG_I,/A.USA+FRA.B1GQ_R_POP.USD_PPP_PS.")
+        qmode = combine_choice("oecdq")
+        if st.button("Download this query", type="primary", icon=":material/download:",
+                     disabled=not ourl.strip(), key="oecd_query_go"):
+            with st.spinner("Downloading from the OECD..."):
+                try:
+                    wide, labels, meta, problems = oecd_query_data(ourl.strip())
+                except Exception as err:
+                    st.error(f"The download failed: {err}")
+                    wide = None
+            if wide is not None:
+                show_problems(problems, "parts of the query")
+                deliver(wide, "year", "country", labels, meta, "OECD",
+                        cg.oecd_query(ourl.strip()), qmode, "OECD Data Explorer",
+                        cg.oecd_query(ourl.strip(), target="new"))
+
+# --- BLS -----------------------------------------------------------------------------------
+with tab_bls:
+    st.caption("US Bureau of Labor Statistics: unemployment, employment, wages, prices and "
+               "productivity, for the United States and by state.")
+    bkey = agency_key(bls, "BLS_API_KEY", "bls_key")
+    basof = bls.snapshot_date()
+    key_box("BLS", "bls_key", bool(bkey), "https://data.bls.gov/registrationEngine/",
+            "BLS_API_KEY",
+            "Without a key the BLS allows 25 requests a day (shared by everyone using this "
+            "site), with up to 25 series and 10 years each. The series in the lists and the "
+            "state unemployment rates come from a weekly copy"
+            + (f" (updated {basof})" if basof else "") + " and use no requests. A key raises "
+            "the allowance to 500 a day.")
+    bkind = st.radio("Data", ["national", "states"], horizontal=True, key="bls_kind",
+                     format_func={"national": "United States (time series)",
+                                  "states": "By state (panel)"}.get)
+    if bkind == "national":
+        bids = st.multiselect("Series", list(bls.POPULAR), key="bls_ids",
+                              format_func=lambda c: f"{bls.POPULAR[c][0]}  ·  {c}",
+                              placeholder="e.g. unemployment rate, CPI, average hourly earnings")
+        bextra = st.text_input("Other BLS series IDs (comma-separated)", key="bls_extra",
+                               placeholder="e.g. CUUR0000SAF1, LNS14000003",
+                               help="Find IDs with the BLS Data Finder: https://beta.bls.gov/dataQuery/")
+        c1, c2, c3 = st.columns(3)
+        bfreq = c1.selectbox("Frequency", list(fred.FREQUENCIES), format_func=fred.FREQUENCIES.get,
+                             key="bls_freq", help="Annual data merge with country-year data.")
+        bhow = c2.selectbox("Aggregate by", list(fred.AGGREGATIONS),
+                            format_func=fred.AGGREGATIONS.get, key="bls_how",
+                            disabled=bfreq == "native")
+        bstart = c3.number_input("From year", 1948, THIS_YEAR, 2000, key="bls_start")
+        bmode = combine_choice("bls")
+        ball = list(dict.fromkeys(bids + [c.strip().upper() for c in bextra.split(",") if c.strip()]))
+        if st.button("Download BLS data", type="primary", icon=":material/download:",
+                     disabled=not ball, key="bls_go"):
+            with st.spinner("Downloading from the BLS..."):
+                try:
+                    wide, labels, meta, problems = bls_data(tuple(ball), int(bstart), None,
+                                                            bfreq, bhow, bkey)
+                except Exception as err:
+                    st.error(f"The download failed: {err}")
+                    wide = None
+            if wide is not None:
+                show_problems(problems)
+                st.caption("The latest period may be incomplete (e.g. an average of the "
+                           "months so far).")
+                t = "year" if bfreq == "A" else "date"
+                deliver(wide, t, None, labels, meta, "BLS",
+                        cg.bls_fetch(ball, int(bstart), None, bfreq, bhow), bmode,
+                        "US Bureau of Labor Statistics",
+                        cg.bls_fetch(ball, int(bstart), None, bfreq, bhow, target="new"))
+    else:
+        bmeas = st.multiselect("Measures", list(bls.STATE_MEASURES), key="bls_measures",
+                               default=["BLS_UR"],
+                               format_func=lambda m: bls.STATE_MEASURES[m][0])
+        bst = state_picker("bls")
+        byears = st.slider("Years", 1976, THIS_YEAR, (2000, THIS_YEAR - 1), key="bls_years",
+                           help="State unemployment data start in 1976, payroll jobs in 1990, "
+                                "earnings in 2007. Values are annual averages.")
+        stored = set(bls.snapshot_ids()) if basof else set()
+        nst = len(bst) or len(usgeo.STATES)
+        live_series = sum(1 for m in bmeas for f in (bst or usgeo.STATES)
+                          if bls.STATE_MEASURES[m][1].format(f=f) not in stored
+                          or byears[0] < 2000)
+        if live_series:
+            per, span = bls.LIMITS[bool(bkey)]
+            calls = -(-live_series // per) * -(-(byears[1] - byears[0] + 1) // span)
+            st.caption(f"This needs about {calls} BLS request(s)"
+                       + ("" if bkey else " of the 25 a day allowed without a key") + ".")
+        bsmode = combine_choice("blss")
+        if st.button("Download state data", type="primary", icon=":material/download:",
+                     disabled=not bmeas, key="bls_states_go"):
+            with st.spinner("Downloading from the BLS..."):
+                try:
+                    wide, labels, meta, problems = bls_state_data(
+                        tuple(bmeas), tuple(bst), int(byears[0]), int(byears[1]), bkey)
+                except Exception as err:
+                    st.error(f"The download failed: {err}")
+                    wide = None
+            if wide is not None:
+                show_problems(problems)
+                deliver(wide, "year", "state", labels, meta, "BLS",
+                        cg.bls_states(bmeas, bst, *byears), bsmode,
+                        "US Bureau of Labor Statistics",
+                        cg.bls_states(bmeas, bst, *byears, target="new"))
+
+# --- BEA -----------------------------------------------------------------------------------
+with tab_bea:
+    st.caption("US Bureau of Economic Analysis: GDP and the national accounts (NIPA tables), "
+               "and personal income and GDP by state and county.")
+    ekey = agency_key(bea, "BEA_API_KEY", "bea_key")
+    key_box("BEA", "bea_key", bool(ekey), "https://apps.bea.gov/api/signup/", "BEA_API_KEY",
+            "The BEA needs a free key for every download.")
+    if not ekey:
+        st.info("Add a free BEA API key above to use this tab. It takes a minute: the key "
+                "arrives by email.", icon=":material/key:")
+    else:
+        ekind = st.radio("Data", ["nipa", "regional"], horizontal=True, key="bea_kind",
+                         format_func={"nipa": "National accounts (NIPA)",
+                                      "regional": "States and counties (Regional)"}.get)
+        if ekind == "nipa":
+            try:
+                alltabs = bea_list("nipa", ekey)
+            except Exception as err:
+                st.caption(f"Could not load the full table list ({err}); showing the main tables.")
+                alltabs = {}
+            topts = list(bea.NIPA_TABLES) + sorted(t for t in alltabs if t not in bea.NIPA_TABLES)
+            c1, c2 = st.columns([3, 1])
+            etable = c1.selectbox("Table", topts, key="bea_table",
+                                  format_func=lambda t: alltabs.get(t) or bea.NIPA_TABLES.get(t, t))
+            efreq = c2.selectbox("Frequency", list(bea.FREQUENCIES), key="bea_freq",
+                                 format_func=bea.FREQUENCIES.get,
+                                 help="Monthly data exist only for some tables (e.g. 2.6).")
+            try:
+                with st.spinner("Loading the table..."):
+                    tdata = bea_table(etable, efreq, ekey)
+            except Exception as err:
+                st.error(f"Could not load {etable}: {err}")
+                tdata = None
+            if tdata is not None:
+                tl = bea.table_lines(tdata)
+                ldesc = {int(r.line): f"{r.line}. {r.description}" + (f" · {r.unit}" if r.unit else "")
+                         for r in tl.itertuples()}
+                elines = st.multiselect("Lines", list(ldesc), key=f"bea_lines_{etable}",
+                                        format_func=ldesc.get, default=list(ldesc)[:1])
+                eyears = st.slider("Years", 1929, THIS_YEAR, (1990, THIS_YEAR - 1), key="bea_years")
+                emode = combine_choice("bea")
+                if efreq != "A" and emode != "replace":
+                    st.caption("To add BEA data to annual data, choose the annual frequency.")
+                if st.button("Download BEA data", type="primary", icon=":material/download:",
+                             disabled=not elines, key="bea_go"):
+                    try:
+                        wide, labels, meta, problems = bea.nipa_fetch(
+                            etable, elines, efreq, *eyears, key=ekey, table_data=tdata)
+                    except Exception as err:
+                        st.error(f"The download failed: {err}")
+                        wide = None
+                    if wide is not None:
+                        deliver(wide, "year" if efreq == "A" else "date", None, labels, meta, "BEA",
+                                cg.bea_nipa(etable, elines, efreq, *eyears), emode,
+                                "US Bureau of Economic Analysis",
+                                cg.bea_nipa(etable, elines, efreq, *eyears, target="new"))
+        else:
+            try:
+                rtabs = bea_list("regional", ekey)
+            except Exception as err:
+                st.caption(f"Could not load the full table list ({err}); showing the main tables.")
+                rtabs = {}
+            ropts = list(bea.REGIONAL_TABLES) + sorted(t for t in rtabs if t not in bea.REGIONAL_TABLES)
+            c1, c2 = st.columns([3, 1])
+            rtable = c1.selectbox("Table", ropts, key="bea_rtable",
+                                  format_func=lambda t: f"{t}: "
+                                  + (rtabs.get(t) or bea.REGIONAL_TABLES.get(t, "")))
+            rgeo = c2.selectbox("Places", list(bea.GEO_LEVELS), key="bea_geo",
+                                format_func=bea.GEO_LEVELS.get,
+                                help="County tables start with CA (e.g. CAINC1); state tables "
+                                     "with SA.")
+            try:
+                rlines = bea_lines(rtable, ekey)
+            except Exception as err:
+                st.error(f"Could not load the lines of {rtable}: {err}")
+                rlines = {}
+            if rlines:
+                rsel = st.multiselect("Lines", list(rlines), key=f"bea_rlines_{rtable}",
+                                      format_func=lambda k: rlines[k], default=list(rlines)[:1])
+                ryears = st.slider("Years", 1969, THIS_YEAR, (2000, THIS_YEAR - 1),
+                                   key="bea_ryears")
+                rmode = combine_choice("bear")
+                if st.button("Download BEA data", type="primary", icon=":material/download:",
+                             disabled=not rsel, key="bea_rgo"):
+                    with st.spinner("Downloading from the BEA..."):
+                        try:
+                            wide, labels, meta, problems = bea_regional_data(
+                                rtable, tuple(rsel), rgeo, int(ryears[0]), int(ryears[1]), ekey)
+                        except Exception as err:
+                            st.error(f"The download failed: {err}")
+                            wide = None
+                    if wide is not None:
+                        show_problems(problems, "lines")
+                        deliver(wide, "year", "state" if rgeo == "STATE" else "county", labels,
+                                meta, "BEA", cg.bea_regional(rtable, rsel, rgeo, *ryears), rmode,
+                                "US Bureau of Economic Analysis",
+                                cg.bea_regional(rtable, rsel, rgeo, *ryears, target="new"))
+
+# --- Census ----------------------------------------------------------------------------------
+with tab_census:
+    st.caption("US Census Bureau: household data from the American Community Survey (income, "
+               "poverty, education, housing, immigrants) and business data from County Business "
+               "Patterns, by state or county.")
+    ckey = agency_key(census, "CENSUS_API_KEY", "census_key")
+    key_box("Census", "census_key", bool(ckey), "https://api.census.gov/data/key_signup.html",
+            "CENSUS_API_KEY", "The Census API needs a free key for every download.")
+    if not ckey:
+        st.info("Add a free Census API key above to use this tab. It arrives by email and "
+                "needs one click to activate.", icon=":material/key:")
+    else:
+        ckind = st.radio("Data", ["acs", "cbp"], horizontal=True, key="census_kind",
+                         format_func={"acs": "Households: American Community Survey",
+                                      "cbp": "Businesses: County Business Patterns"}.get)
+        c1, c2 = st.columns([1, 3])
+        clevel = c1.radio("Places", list(census.GEO_LEVELS), key="census_level",
+                          format_func=census.GEO_LEVELS.get)
+        with c2:
+            cst = state_picker("census")
+        if ckind == "acs":
+            csurvey = st.selectbox("Survey", list(census.SURVEYS), key="census_survey",
+                                   format_func=census.SURVEYS.get,
+                                   help="5-year estimates cover every state and county but "
+                                        "overlap from year to year; 1-year estimates only "
+                                        "places of 65,000+ people.")
+            cind = st.multiselect("Indicators", list(census.ACS_INDICATORS), key="census_ind",
+                                  format_func=lambda i: census.ACS_INDICATORS[i][0],
+                                  placeholder="e.g. median household income, poverty rate, "
+                                              "foreign-born share")
+            cextra = st.text_input("Other ACS variable codes (comma-separated)", key="census_extra",
+                                   placeholder="e.g. B05006_001E",
+                                   help="Find codes at https://api.census.gov/data/2022/acs/acs5/variables.html")
+            last = census.latest_year(csurvey)
+            cyears = st.slider("Years", census.FIRST_YEAR[csurvey], last,
+                               (max(census.FIRST_YEAR[csurvey], last - 9), last), key="census_years")
+            cmode = combine_choice("census")
+            extra = [c.strip().upper() for c in cextra.split(",") if c.strip()]
+            if st.button("Download Census data", type="primary", icon=":material/download:",
+                         disabled=not (cind or extra), key="census_go"):
+                with st.spinner(f"Downloading {cyears[1] - cyears[0] + 1} year(s) from the Census..."):
+                    try:
+                        wide, labels, meta, problems = census_acs_data(
+                            tuple(cind), tuple(extra), tuple(cyears), clevel, tuple(cst), csurvey,
+                            ckey)
+                    except Exception as err:
+                        st.error(f"The download failed: {err}")
+                        wide = None
+                if wide is not None:
+                    show_problems(problems, "years")
+                    deliver(wide, "year", "state" if clevel == "state" else "county", labels, meta,
+                            "US Census Bureau",
+                            cg.census_acs(cind, extra, cyears, clevel, cst, csurvey), cmode,
+                            f"US Census Bureau, {census.SURVEYS[csurvey]}",
+                            cg.census_acs(cind, extra, cyears, clevel, cst, csurvey, target="new"))
+        else:
+            cvars = st.multiselect("Variables", list(census.CBP_VARS), key="census_cbp_vars",
+                                   default=list(census.CBP_VARS),
+                                   format_func=lambda v: census.CBP_VARS[v][1])
+            last = census.latest_year("cbp")
+            cbyears = st.slider("Years", census.FIRST_YEAR["cbp"], last, (max(2012, last - 9), last),
+                                key="census_cbp_years")
+            cbmode = combine_choice("cbp")
+            if st.button("Download Census data", type="primary", icon=":material/download:",
+                         disabled=not cvars, key="census_cbp_go"):
+                with st.spinner("Downloading from the Census..."):
+                    try:
+                        wide, labels, meta, problems = census_cbp_data(
+                            tuple(cvars), tuple(cbyears), clevel, tuple(cst), ckey)
+                    except Exception as err:
+                        st.error(f"The download failed: {err}")
+                        wide = None
+                if wide is not None:
+                    show_problems(problems, "years")
+                    deliver(wide, "year", "state" if clevel == "state" else "county", labels, meta,
+                            "US Census Bureau", cg.census_cbp(cvars, cbyears, clevel, cst), cbmode,
+                            "US Census Bureau, County Business Patterns",
+                            cg.census_cbp(cvars, cbyears, clevel, cst, target="new"))
 
 # --- Upload -----------------------------------------------------------------------
 with tab_up:

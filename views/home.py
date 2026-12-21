@@ -254,4 +254,16 @@ with st.container(key="cta"):
     with b:
         st.page_link("views/data.py", label="Load example data", icon=":material/bolt:")
 
+with st.container(key="creator"):
+    a, b = st.columns([5, 1], vertical_alignment="center")
+    a.markdown(f"""<div style="display:flex;align-items:center;gap:1rem">
+<img src="{ui.static_url('creator_face.jpg')}" alt="Joseph Afolabi"
+     style="width:72px;height:72px;border-radius:50%;object-fit:cover;border:3px solid {ui.TEAL}">
+<div><div style="font-size:.8rem;color:#64748B;text-transform:uppercase;letter-spacing:.08em">Built by</div>
+<div style="font-size:1.2rem;font-weight:700">Joseph Afolabi</div>
+<div style="color:#475569">Economist and creator of EconLab</div></div></div>""",
+               unsafe_allow_html=True)
+    with b:
+        st.page_link("views/creator.py", label="About", icon=":material/person:")
+
 ui.footer()

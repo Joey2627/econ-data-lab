@@ -52,7 +52,8 @@ pages = {
         st.Page("views/publish.py", title="Tables, figures, replication", icon=":material/article:"),
         st.Page("views/methodology.py", title="Methodology draft", icon=":material/edit_note:"),
     ],
-    "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:")],
+    "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:"),
+              st.Page("views/creator.py", title="About the creator", icon=":material/person:")],
 }
 
 st.navigation(pages).run()

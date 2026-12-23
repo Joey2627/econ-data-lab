@@ -746,7 +746,12 @@ def bootstrap_panel(kind: str, data: pd.DataFrame, y: str, xs: list[str], cluste
     for treatment effects, randomization inference. Results stay in session_state."""
     from econlab import inference as inf
     labels = labels or {}
-    G = int(data[cluster].nunique()) if cluster and cluster in data else 0
+    G = 0
+    if cluster and cluster in data:
+        # Count clusters on the rows the bootstrap actually uses (complete y, x, cluster, fe),
+        # so the header matches the model when some units have missing data.
+        cols = list(dict.fromkeys(c for c in [y, *xs, cluster, fe] if c and c in data))
+        G = int(inf.complete_rows(data, cols)[cluster].nunique())
     title = "🎲 Bootstrap and few-cluster inference" + (f" ({G} clusters)" if G else "")
     with st.expander(title, expanded=bool(G and G < 30)):
         st.caption("Clustered standard errors are too small with few clusters (under about 30). "

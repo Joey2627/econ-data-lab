@@ -404,14 +404,22 @@ def card_arima(wide):
 
 # --- Logo -------------------------------------------------------------------------------
 
+# The EconLab mark: a lab flask holding a rising data line, white on brand teal. Same
+# design as the profile pictures and banners on YouTube, LinkedIn and Bluesky.
+BRAND = "#0F766E"
+MINT = "#99F6E4"
 ICON = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="{NAVY}"/>
-  <rect x="13" y="36" width="8" height="15" rx="2" fill="{TEAL}" opacity=".55"/>
-  <rect x="25" y="28" width="8" height="23" rx="2" fill="{TEAL}" opacity=".75"/>
-  <rect x="37" y="20" width="8" height="31" rx="2" fill="{TEAL}"/>
-  <path d="M12 30 L26 21 L38 24 L52 12" fill="none" stroke="{GOLD}" stroke-width="3.5"
-        stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="52" cy="12" r="3.5" fill="{GOLD}"/>
+  <rect width="64" height="64" rx="14" fill="{BRAND}"/>
+  <g transform="translate(4 4) scale(0.56)" fill="none" stroke="#FFFFFF" stroke-width="5.5"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28.3 62H71.7L78 74Q81 82 73 84H27Q19 82 22 74Z" fill="#FFFFFF" fill-opacity="0.2" stroke="none"/>
+    <path d="M36 16H64M41 16V38L22 74Q19 82 27 84H73Q81 82 78 74L59 38V16"/>
+    <polyline points="31,76 42,66 52,70 61,52" stroke-width="4.5"/>
+    <circle cx="31" cy="76" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="42" cy="66" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="52" cy="70" r="4" fill="#FFFFFF" stroke="none"/>
+    <circle cx="61" cy="52" r="4" fill="#FFFFFF" stroke="none"/>
+  </g>
 </svg>"""
 
 
@@ -421,7 +429,7 @@ def logo():
     word = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 64">
   <g>{inner}</g>
   <text x="76" y="43" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="32"
-        font-weight="800" fill="#FFFFFF" letter-spacing="-0.5">Econ<tspan fill="{TEAL}">Lab</tspan></text>
+        font-weight="800" fill="#FFFFFF" letter-spacing="-0.5">Econ<tspan fill="{MINT}">Lab</tspan></text>
 </svg>"""
     (OUT / "logo.svg").write_text(word, encoding="utf-8")
 

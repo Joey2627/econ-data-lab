@@ -35,7 +35,17 @@ TEMPLATE = "econlab"
 
 CSS = f"""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+/* Inter is served from ./static/fonts (SIL OFL 1.1, see static/fonts/OFL.txt), not Google
+   Fonts, so visitors' browsers make no third-party requests (see the privacy policy). */
+@font-face {{ font-family: 'Inter'; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url('{STATIC}/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }}
+@font-face {{ font-family: 'Inter'; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url('{STATIC}/fonts/inter-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF; }}
 
 html, body, .stApp, .stMarkdown, p, li, label, input, textarea, button, select,
 [data-testid="stMetricValue"], [data-testid="stMetricLabel"], h1, h2, h3, h4, h5, h6 {{
@@ -729,12 +739,17 @@ def footer():
   FRED and US agency data, your own files, and the models economists use every day.</div>
   <div><b>Data</b>World Bank (World Development Indicators, CC BY 4.0), IMF DataMapper, OECD,
   FRED (St. Louis Fed), BLS, BEA and the US Census Bureau.<br>Uploaded files stay in your
-  session and are never stored.</div>
+  session and are not saved.</div>
   <div><b>Built with</b><a href="https://www.statsmodels.org" target="_blank">statsmodels</a> ·
   <a href="https://bashtage.github.io/linearmodels/" target="_blank">linearmodels</a> ·
   <a href="https://streamlit.io" target="_blank">Streamlit</a><br>
   <a href="https://github.com/Joey2627/econ-data-lab" target="_blank">Source code on GitHub</a></div>
 </div>""", unsafe_allow_html=True)
+    from econlab import legal
+    legal.links()
+    st.caption("EconLab is a free research and teaching tool, not financial or professional advice; "
+               "check results before relying on them. Contact: " + legal.contact() + ". "
+               + " ".join(legal.REQUIRED_NOTICES))
 
 
 # --- bootstrap and few-cluster inference ---------------------------------------------------

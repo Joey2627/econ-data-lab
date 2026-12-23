@@ -57,7 +57,6 @@ POPULAR = {
     "DCOILBRENTEU": ("Crude oil price, Brent", "Dollars per barrel", "D"),
     "GFDEGDQ188S": ("Federal debt, % of GDP", "Percent of GDP", "Q"),
     "VIXCLS": ("VIX volatility index", "Index", "D"),
-    "SP500": ("S&P 500 index", "Index", "D"),
     "MORTGAGE30US": ("30-year fixed mortgage rate", "Percent", "W"),
     "PCOPPUSDM": ("Global price of copper", "US dollars per metric ton", "M"),
     "PCOCOUSDM": ("Global price of cocoa", "US dollars per metric ton", "M"),

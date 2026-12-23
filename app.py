@@ -55,6 +55,11 @@ pages = {
     ],
     "About": [st.Page("views/methods.py", title="Methods guide", icon=":material/menu_book:"),
               st.Page("views/creator.py", title="About the creator", icon=":material/person:")],
+    "Legal": [st.Page("views/privacy.py", title="Privacy policy", icon=":material/shield_person:"),
+              st.Page("views/terms.py", title="Terms of use", icon=":material/gavel:"),
+              st.Page("views/cookies.py", title="Cookie policy", icon=":material/cookie:"),
+              st.Page("views/licences.py", title="Data sources and licences",
+                      icon=":material/license:")],
 }
 
 st.navigation(pages).run()

@@ -59,8 +59,10 @@ with st.container(border=True):
             idea = st.text_area("Your idea, in your own words", key="rq_idea", height=90,
                                 placeholder="e.g. I think remittances help households invest, "
                                             "especially when the exchange rate falls")
-            st.caption("Sent to Claude: your idea, and your variables' names, labels and types; "
-                       "not the data.")
+            st.caption("Sent to Anthropic's Claude API: your idea, your variables' names, labels "
+                       "and descriptions, and summary facts such as their type and share missing. "
+                       "Not the data rows. Don't type personal information. "
+                       "See the privacy policy (Legal, in the menu).")
             if st.button("Suggest questions", icon=":material/auto_awesome:"):
                 with st.spinner("Claude is reading your variables..."):
                     try:

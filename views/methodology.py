@@ -80,7 +80,9 @@ with tab_ai:
         st.caption(f"Claude ({ai.MODEL}) rewrites the draft using only the facts in your analysis "
                    "record: the same citations, settings and test results, plus a limitations "
                    "paragraph for anything that failed. What is sent: variable names and labels, "
-                   "model settings, test results and the draft; never the data themselves.")
+                   "your research question, a description of the sample (units, years, observations), "
+                   "model settings, test results and the draft. Not the data rows. "
+                   "See the privacy policy (Legal, in the menu).")
         streamed = False
         if st.button("Write the polished version", type="primary", icon=":material/auto_awesome:",
                      disabled=not models_run):

@@ -398,7 +398,12 @@ with tab_imf:
 # --- FRED ----------------------------------------------------------------------------------
 with tab_fred:
     st.caption("Federal Reserve Economic Data (St. Louis Fed): US macro and financial series, "
-               "commodity prices and exchange rates.")
+               "commodity prices and exchange rates. This product uses the FRED® API but is not "
+               "endorsed or certified by the Federal Reserve Bank of St. Louis. By using FRED data "
+               "here you agree to the [FRED API Terms of Use]"
+               "(https://fred.stlouisfed.org/docs/api/terms_of_use.html). Some series are "
+               "copyrighted by third parties (for example stock indexes and survey data): check a "
+               "series' notes on FRED before you publish or share it.")
     key = fred_key()
     with st.expander("FRED API key (optional)" + (": in use ✓" if key else "")):
         asof = fred.snapshot_date()
@@ -532,7 +537,9 @@ with tab_oecd:
 # --- BLS -----------------------------------------------------------------------------------
 with tab_bls:
     st.caption("US Bureau of Labor Statistics: unemployment, employment, wages, prices and "
-               "productivity, for the United States and by state.")
+               "productivity, for the United States and by state. BLS.gov cannot vouch for "
+               "the data or analyses derived from these data after the data have been retrieved "
+               "from BLS.gov.")
     bkey = agency_key(bls, "BLS_API_KEY", "bls_key")
     basof = bls.snapshot_date()
     key_box("BLS", "bls_key", bool(bkey), "https://data.bls.gov/registrationEngine/",
@@ -617,7 +624,8 @@ with tab_bls:
 # --- BEA -----------------------------------------------------------------------------------
 with tab_bea:
     st.caption("US Bureau of Economic Analysis: GDP and the national accounts (NIPA tables), "
-               "and personal income and GDP by state and county.")
+               "and personal income and GDP by state and county. This product uses the Bureau "
+               "of Economic Analysis (BEA) Data API but is not endorsed or certified by BEA.")
     ekey = agency_key(bea, "BEA_API_KEY", "bea_key")
     key_box("BEA", "bea_key", bool(ekey), "https://apps.bea.gov/api/signup/", "BEA_API_KEY",
             "The BEA needs a free key for every download.")
@@ -716,7 +724,8 @@ with tab_bea:
 with tab_census:
     st.caption("US Census Bureau: household data from the American Community Survey (income, "
                "poverty, education, housing, immigrants) and business data from County Business "
-               "Patterns, by state or county.")
+               "Patterns, by state or county. This product uses the Census Bureau Data API but "
+               "is not endorsed or certified by the Census Bureau.")
     ckey = agency_key(census, "CENSUS_API_KEY", "census_key")
     key_box("Census", "census_key", bool(ckey), "https://api.census.gov/data/key_signup.html",
             "CENSUS_API_KEY", "The Census API needs a free key for every download.")
